@@ -1,0 +1,409 @@
+<?php
+
+namespace App\Http\Controllers\Payment;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Jobs\SendGroupTelegramJob;
+use App\Helpers\Helper;
+use App\Models\Customer;
+use App\Models\Layanan;
+use App\Models\Langganan;
+use App\Models\Invoice;
+use Carbon\Carbon;
+use App\Models\Setting;
+use Auth;
+use App\Mikromon;
+use Illuminate\Support\Str;
+use Illuminate\Support\Arr;
+use laravelcollective\remote;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+
+class InputPaymentController extends Controller
+{
+    public function index()
+    {
+      $pageConfigs = Helper::getPageConfigs();
+      $breadcrumbs = [
+        ["link" => "/", "name" => __('locale.Home')], ["name" => "Payment"]
+      ];
+
+      $customer = Customer::all();
+      return view('pages.payment.input.index', compact('pageConfigs', 'breadcrumbs', 'customer'));
+    }
+
+    public function payment(Request $request)
+    {
+		if (!$request->customer) {
+			return redirect(route('payment_input.index'))->with('warning','Pilih Customer terlebih dahulu!');
+		}
+		$customer = Customer::find($request->customer);
+		if (!$customer) {
+			return redirect(route('payment_input.index'))->with('warning','Customer tidak terdaftar!');
+		}
+		
+		$total=0;
+		$ttl_lgn = DB::table('langganan')
+				->select('customer.id','customer.cust_id','customer.nama','langganan.id as langganan_id', 'langganan.harga', 'langganan.harga_pajak',)
+	  			->join('customer','langganan.customer_id','customer.id')
+				->where('customer.id','=',$request->customer)
+				->get();
+				
+		foreach($ttl_lgn as $lgg)
+		{
+			$nama = $lgg->nama;
+			// array_push($lgn_id,$lgg->langganan_id);
+			$total +=$lgg->harga + $lgg->harga_pajak;
+		}	
+
+		$langganan_id = explode(',',$request->langganan_id);
+		$layanan_id = explode(',',$request->layanan_id);
+		$nama_layanan = explode(',',$request->nama_layanan);
+		$harga = explode(',',$request->harga);
+		$mbayar = explode(',',$request->bayar);
+		$bayar = 0;
+		$nomor = [];
+		foreach($mbayar as $b){
+			$bayar += $b;
+		}
+		$tgl_bayar="";
+		$lgg_id=array();
+		$invoices=[];
+		if(count($langganan_id)>1){
+			for($i=0; $i<count($langganan_id);$i++){
+				array_push($lgg_id,$langganan_id[$i]);
+				$invoice = new Invoice;
+				$invoice->nomor = Helper::setNomorInvoice();
+				$invoice->customer_id = $customer->id;
+				$invoice->langganan_id = $langganan_id[$i];
+				$invoice->user_id = Auth::id();
+				$invoice->layanan_id = $layanan_id[$i];
+				$invoice->nama_layanan = $nama_layanan[$i];
+				$invoice->harga = $harga[$i];
+				$invoice->bayar = $mbayar[$i];
+				if (Setting::where('key', 'lock_input')->first()->value==1) {
+					$tgl_bayar = Carbon::now()->addMonth()->startOfMonth();
+					$invoice->payment_date = $tgl_bayar;
+				}else {
+					$tgl_bayar = Carbon::now();
+					$invoice->payment_date=$tgl_bayar;
+				}
+				
+				
+				$langganan = Langganan::find($langganan_id[$i]);
+				$langganan->status=1;
+				$langganan->save();
+				$mikro = New Mikromon; 
+				$invoice->save();
+				$mikro->updateMikrotik($langganan_id[$i], $customer->cust_id, 1, $langganan->username);
+				array_push($nomor, $invoice->nomor); 
+				
+				array_push($invoices,$invoice);
+			}
+		}
+		else{
+			$invoice = new Invoice;
+			$invoice->nomor = Helper::setNomorInvoice();
+			$invoice->customer_id = $customer->id;
+			$invoice->langganan_id = $request->langganan_id;
+			$invoice->user_id = Auth::id();
+			$invoice->layanan_id = $request->layanan_id;
+			$invoice->nama_layanan = $request->nama_layanan;
+			$invoice->harga = $request->harga;
+			$invoice->bayar = $mbayar[0];
+			array_push($lgg_id,$request->langganan_id);
+			if (Setting::where('key', 'lock_input')->first()->value==1) {
+				$tgl_bayar = Carbon::now()->addMonth()->startOfMonth();
+				$invoice->payment_date = $tgl_bayar;
+			}else {
+				$tgl_bayar = Carbon::now();
+				$invoice->payment_date=$tgl_bayar;
+			}
+			$langganan = Langganan::find($request->langganan_id);
+			$langganan->status=1;
+			$langganan->save();
+			$mikro = New Mikromon; 
+			$invoice->save();
+			$resss = $mikro->updateMikrotik($request->langganan_id, $customer->cust_id, 1, $langganan->username);
+			 
+			array_push($nomor, $invoice->nomor);
+			array_push($invoices,$invoice);
+
+		}
+		if ((int)Carbon::now()->format('d')>=6 && (int)Carbon::now()->format('d')<=20) {
+			dispatch(new SendGroupTelegramJob(39));
+		}
+
+		$pageConfigs = Helper::getPageConfigs();
+		$breadcrumbs = [
+			["link" => "/", "name" => __('locale.Home')], ["name" => "Payment"]
+		];
+		$lgg_id = implode(",", $lgg_id);
+		$first_day = Carbon::now()->startOfMonth();
+		$sudah=0;
+		$pasts = DB::table('invoice')
+			->select('invoice.bayar')
+			->join('customer','customer.id','=','invoice.customer_id')
+			->join('langganan','langganan.id','=','invoice.langganan_id')
+			->where('invoice.customer_id','=',$request->customer)
+			->where('invoice.payment_date', '>=',$first_day)
+			->wherenotin('invoice.nomor',$nomor)
+			->get();
+			foreach($pasts as $past)
+			{
+				$sudah += intval($past->bayar);
+				// return $this->responseSuccess($sudah);
+			}
+			
+		$nomor = implode(",", $nomor);
+		$selisih= $total-$sudah-$bayar;
+		$subtotal=$total-$sudah;
+
+		$text ='---------
+*Pembayaran*
+Tanggal Bayar: '.$tgl_bayar.' 
+Kode Pelanggan : '.$customer->cust_id.' 
+Nama : '.$customer->nama.' 
+Harga : '.number_format($total).' ';
+if($sudah>0){
+$text .='
+Sudah Bayar : '.number_format($sudah).' ';
+}
+$text .='
+Subtotal : '.number_format($subtotal).' 
+Bayar : '.number_format($bayar).' ';
+if($selisih>0)
+	{
+	$text .='
+Kurang Bayar Rp. '.number_format(abs($selisih),0,".",",").' ';
+}
+else if( $selisih<0 ){
+	$text .='
+Lebih Bayar Rp. '.number_format(abs($selisih),0,".",",").' ';
+}
+$text .= '
+---------';
+
+		//  $number = "6289606461811";   // no hp / id group tujuan
+        
+        // // pastikan format nomor: 628xxxxx
+        // $jid = $number . "@s.whatsapp.net";
+		// $jid = "120363040996497199@g.us";
+        // $response = Http::post('http://10.1.1.14:3000/send/message', [
+        //     'phone' => $jid,
+        //     'message' => $text
+        // ]); 
+
+		return view('pages.payment.input.success', compact('pageConfigs', 'breadcrumbs', 'customer', 'invoices', 'nomor', 'lgg_id', 'bayar', 'total', 'tgl_bayar', 'sudah','subtotal','selisih'));
+    }
+
+	 
+    public function prepaid(Request $request)
+    {
+		$tanggal = $request->tanggal;
+		$nominal = $request->nominal; 
+		$langganan_id = $request->lgn_id;
+		$layanan_id = $request->layanan_id;
+		$nama_layanan = $request->nama_layanan;
+		$harga = $request->harga;
+		// return dd($harga);
+			 
+		if (!$request->customer) {
+			return redirect(route('payment_input.index'))->with('warning','Pilih Customer terlebih dahulu!');
+		}
+		$customer = Customer::find($request->customer);
+		if (!$customer) {
+			return redirect(route('payment_input.index'))->with('warning','Customer tidak terdaftar!');
+		}
+		
+		// $langganan_id = [];
+		// $layanan_id = [];
+		// $nama_layanan = [];
+		// $harga = [];
+		$total=0;
+		$ttl_lgn = DB::table('langganan')
+				->select('customer.id','customer.cust_id','customer.nama','langganan.id as langganan_id', 'langganan.harga', 'langganan.harga_pajak', 'langganan.layanan_id', 'layanan.nama as nama_layanan')
+	  			->join('customer','langganan.customer_id','customer.id')
+				->join('layanan','langganan.layanan_id','layanan.id')
+				->where('customer.id','=',$request->customer)
+				->get();
+				
+		foreach($ttl_lgn as $lgg)
+		{
+			$nama = $lgg->nama; 
+			
+
+			// array_push($langganan_id,$lgg->langganan_id);
+			// array_push($layanan_id,$lgg->layanan_id);
+			// array_push($nama_layanan,$lgg->nama_layanan);
+			// array_push($harga,($lgg->harga + $lgg->harga_pajak));
+		}	
+		
+	 
+		$bayar = 0;
+		$nomor = [];
+		foreach($nominal as $b){
+			$bayar += $b;
+		}
+		$tgl_bayar="";
+		$lgg_id=array();
+		$invoices=[];
+		$sudah_bayar=0;
+		foreach($tanggal as $tg){
+			$year = Carbon::parse($tg)->year;
+			$month = Carbon::parse($tg)->month;
+			$check = Langganan::where('customer_id', $request->customer)
+				->select([
+					'langganan.*', DB::raw('(select nama from layanan where layanan.id = langganan.layanan_id) as nama_layanan'),
+				])
+				 
+				->selectSub(function($q) use ($year, $month) {
+					$q->from('invoice')
+					->selectRaw('payment_date')
+					->whereColumn('invoice.langganan_id', 'langganan.id')
+					->whereYear('payment_date', $year)
+					->whereMonth('payment_date', $month);
+				}, 'payment_date')
+				->selectSub(function($q) use ($year, $month) {
+					$q->from('invoice')
+					->selectRaw('COALESCE(SUM(bayar),0)')
+					->whereColumn('invoice.langganan_id', 'langganan.id')
+					->whereYear('payment_date', $year)
+					->whereMonth('payment_date', $month);
+				}, 'total_bayar')
+				->selectSub(function($q) use ($year, $month) {
+					$q->from('invoice')
+					->selectRaw('CASE WHEN COALESCE(SUM(bayar),0) >= langganan.harga THEN "LUNAS" ELSE "BELUM" END')
+					
+					->whereColumn('invoice.langganan_id', 'langganan.id')
+					->whereYear('payment_date', $year)
+					->whereMonth('payment_date', $month);
+				}, 'status_lunas')
+				->get(); 
+				 
+				$lunas="";
+				foreach($check as $ch){ 
+					if($ch->status_lunas == "LUNAS")
+					$lunas.=$ch->nama_layanan.' bulan '. Carbon::parse($ch->payment_date)->format('F').'';
+				}
+				if($lunas !=="")
+					return redirect()->back()->with('msg','Tagihan untuk layanan '.$lunas.'sudah lunas.');
+				 
+				 
+			
+		}
+		for($j=0;$j<count($langganan_id);$j++){
+			 
+
+			array_push($lgg_id,$langganan_id[$j]);
+			 
+			$invoice = new Invoice;
+			$invoice->nomor = Helper::setNomorInvoice();
+			$invoice->customer_id = $customer->id;
+			$invoice->langganan_id = $langganan_id[$j];
+			$invoice->user_id = Auth::id();
+			$invoice->layanan_id = $layanan_id[$j];
+			$invoice->nama_layanan = $nama_layanan[$j];
+			$invoice->harga = $harga[$j];
+			$total +=$harga[$j];
+			$invoice->bayar = $nominal[$j];
+			$tgl_bayar = Carbon::parse($tanggal[$j].' 00:00:00');
+			$invoice->payment_date = $tgl_bayar;
+			$invoice->save();
+			if(Carbon::parse($tanggal[$j])==Carbon::today()){
+				$langganan = Langganan::find($langganan_id[$j]);
+				$langganan->status=1;
+				$langganan->save();
+				$mikro = New Mikromon; 
+				$resss = $mikro->updateMikrotik($langganan_id[$j], $customer->cust_id, 1, $langganan->username);
+			}
+			 
+			
+			array_push($nomor, $invoice->nomor);
+			array_push($invoices,$invoice);
+			
+		}
+
+		
+		if ((int)Carbon::now()->format('d')>=6 && (int)Carbon::now()->format('d')<=20) {
+			dispatch(new SendGroupTelegramJob(39));
+		}
+
+		$pageConfigs = Helper::getPageConfigs();
+		$breadcrumbs = [
+			["link" => "/", "name" => __('locale.Home')], ["name" => "Payment"]
+		];
+		$lgg_id = implode(",", $lgg_id);
+		$first_day = $tgl_bayar->startOfMonth();
+		$sudah=0;
+		$pasts = DB::table('invoice')
+			->select('invoice.bayar')
+			->join('customer','customer.id','=','invoice.customer_id')
+			->join('langganan','langganan.id','=','invoice.langganan_id')
+			->where('invoice.customer_id','=',$request->customer)
+			->where('invoice.payment_date', '>=',$first_day)
+			->wherenotin('invoice.nomor',$nomor)
+			->get();
+			foreach($pasts as $past)
+			{
+				$sudah += intval($past->bayar); 
+			}
+		$sudah_bayar+=$sudah;	
+		$nomor = implode(",", $nomor);
+		 
+		$text ='------------------
+*Pembayaran*
+Kode Pelanggan : '.$customer->cust_id.' 
+Nama : '.$customer->nama ;
+$j=0;
+$subtotal=0;
+$selisih=0;
+$total_bayar=0;
+foreach($invoices as $i){
+$text .='
+Tanggal Bayar : '.$i->payment_date.' 
+No. Invoice : '.$i->nomor.'
+Layanan : '.$i->nama_layanan.'
+Harga : '.number_format($i->harga).'
+Bayar : '.number_format($i->bayar).' ';
+
+
+$text .= '
+------------------';
+$j++;
+
+}
+if($sudah_bayar>0){
+$text .='
+Sudah Bayar : '.number_format($sudah_bayar).' ';
+}
+$selisih+= $total-$sudah_bayar-$bayar;
+$subtotal+=$total-$sudah_bayar;
+$total_bayar+=$i->bayar;
+$text .='
+Subtotal : '.number_format($subtotal).' 
+Bayar : '.number_format($bayar).' ';
+if($selisih>0)
+	{
+	$text .='
+Kurang Bayar Rp. '.number_format(abs($selisih),0,".",",").' ';
+}
+else if( $selisih<0 ){
+	$text .='
+Lebih Bayar Rp. '.number_format(abs($selisih),0,".",",").' ';
+}
+$text .= '
+------------------';
+		
+        // $jid = "120363040996497199@g.us";
+
+        // $response = Http::post('http://10.1.1.14:3000/send/message', [
+        //     'phone' => $jid,
+        //     'message' => $text
+        // ]); 
+		return view('pages.payment.input.success', compact('pageConfigs', 'breadcrumbs', 'customer', 'invoices', 'nomor', 'lgg_id', 'bayar', 'total', 'tgl_bayar', 'sudah','subtotal','selisih'));
+    }
+
+	 
+}

@@ -1,0 +1,185 @@
+<?php
+
+namespace App\Http\Controllers\Payment;
+
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Jobs\SendGroupTelegramJob;
+use App\Helpers\Helper;
+use App\Models\Customer;
+use App\Models\Layanan;
+use App\Models\Langganan;
+use App\Models\Invoice;
+use Carbon\Carbon;
+use App\Models\Setting;
+use Auth;
+use App\RouterosAPI;
+use App\Client;
+use App\Query;
+use Illuminate\Support\Str;
+use Illuminate\Support\Arr;
+use laravelcollective\remote;
+
+class InputPaymentController extends Controller
+{
+    public function index()
+    {
+      $pageConfigs = Helper::getPageConfigs();
+      $breadcrumbs = [
+        ["link" => "/", "name" => __('locale.Home')], ["name" => "Payment"]
+      ];
+
+      $customer = Customer::all();
+      return view('pages.payment.input.index', compact('pageConfigs', 'breadcrumbs', 'customer'));
+    }
+
+    public function payment(Request $request)
+    {
+      if (!$request->customer) {
+        return redirect(route('payment_input.index'))->with('warning','Pilih Customer terlebih dahulu!');
+      }
+      $customer = Customer::find($request->customer);
+      if (!$customer) {
+        return redirect(route('payment_input.index'))->with('warning','Customer tidak terdaftar!');
+      }
+
+      $invoice = new Invoice;
+      $invoice->nomor = Helper::setNomorInvoice();
+      $invoice->customer_id = $customer->id;
+      $invoice->layanan_id = $customer->layanan_id;
+      $invoice->user_id = Auth::id();
+      $invoice->nama_layanan = $customer->nama_layanan;
+      $invoice->harga = $customer->harga+$customer->harga_pajak;
+      $invoice->bayar = $request->bayar;
+
+      if (Setting::where('key', 'lock_input')->first()->value==1) {
+        $invoice->payment_date = Carbon::now()->addMonth()->startOfMonth();
+      }else {
+        $invoice->payment_date = Carbon::now();
+      }
+      
+	
+	
+	if(Str::contains($customer->nama_layanan,'FTTH')){
+		$list = 'isolir-ftth';
+		$client = new Client([
+      			'host' => config('services.mikrotik.host'),
+     			'user' => config('services.mikrotik.user'),
+        		'pass' => config('services.mikrotik.pass'),
+    		]);
+		$query = (new Query('/ip/firewall/address-list/print'))->where('list',$list);
+     		$response = $client->query($query)->read();
+
+		foreach ($response as $row) {
+			if(isset($row['comment'])){		
+				$id=$row['.id'];
+				$comment = $row['comment'];    	
+				if (Str::contains($comment,$customer->cust_id)){
+					
+					$this->disableftth($list,'yes',$id);
+					$invoice->save();
+					$customer->status=1;
+					$customer->save(); 
+				} 	 
+			}
+		}
+	}else if(Str::contains($customer->nama_layanan,'PPPOE')){
+		$name = $customer->nama_layanan;
+		$client = new Client([
+     			'host' => config('services.pppoemikrotik.pppoehost'),
+				'user' => config('services.pppoemikrotik.pppoeuser'),
+       			'pass' => config('services.pppoemikrotik.pppoepass'),
+    		]);		
+		$qSecret = (new Query('/ppp/secret/print'));
+     		$secret = $client->query($qSecret)->read();
+		$qActive = (new Query('/ppp/active/print'));
+     		$active = $client->query($qActive)->read();
+
+		$profile="";
+		foreach ($secret as $sc) {
+			
+			switch ($name){
+				case Str::contains($name,"10mbps"):
+					$profile='profile-10mbps';
+					break;
+				case Str::contains($name,"15mbps"):
+					$profile='profile-15mbps';
+					break;
+				case Str::contains($name,"20mbps"):
+					$profile='profile-20mbps';
+					break;
+				case Str::contains($name,"25mbps"):
+					$profile='profile-25mbps';
+					break;
+				case Str::contains($name,"30mbps"):
+					$profile='profile-30mbps';
+					break;
+				default:
+					$profile='isolir';
+			}
+			if(Str::contains($sc['comment'],$customer->cust_id)){	
+				$query = new Query('/ppp/secret/set');
+				$query->equal('profile', $profile);
+				$query->equal('.id', $sc['.id']);			 		
+				$result = $client->query($query)->read();
+
+				foreach($active as $ac){
+					//echo $ac['comment']." = ".$name." ".$ac['.id']." \n";
+					if (Str::contains($ac['comment'],$customer->cust_id)){
+						$activeQ = new Query('/ppp/active/remove');
+						$activeQ->equal('.id', $ac['.id']); 
+						$activeR = $client->query($activeQ)->read();
+
+						$invoice->save();
+						$customer->status=1;
+						$customer->save(); 
+					}
+				}
+			}
+		}
+		
+		 
+
+	}
+
+      if ((int)Carbon::now()->format('d')>=6 && (int)Carbon::now()->format('d')<=20) {
+        dispatch(new SendGroupTelegramJob(39));
+      }
+
+      $pageConfigs = Helper::getPageConfigs();
+      $breadcrumbs = [
+        ["link" => "/", "name" => __('locale.Home')], ["name" => "Payment"]
+      ];
+	
+	
+      return view('pages.payment.input.success', compact('pageConfigs', 'breadcrumbs', 'customer','invoice'));
+    }
+
+    public function disableftth($name,$disable,$id){
+		$client = new Client([
+     		'host' => config('services.mikrotik.host'),
+		'user' => config('services.mikrotik.user'),
+       		'pass' => config('services.mikrotik.pass'),
+    	]);    
+
+    	// Create "where" Query object for RouterOS
+    	$query = (new Query('/ip/firewall/address-list/print'))->where('list',$name);
+     	// Send query and read response from RouterOS
+     	$response = $client->query($query)->read();
+	
+	if(is_null($id)){	 
+   		foreach($response as $cl){ 
+			$query = new Query('/ip/firewall/address-list/set');
+			$query->equal('disabled', $disable);
+			$query->equal('.id', $cl['.id']);			 		
+			$result = $client->query($query)->read();
+   		}
+	}else{
+		$query = new Query('/ip/firewall/address-list/set');
+			$query->equal('disabled', $disable);
+			$query->equal('.id', $id);			 		
+			$result = $client->query($query)->read();
+	}
+    }
+
+}

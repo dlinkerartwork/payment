@@ -1,0 +1,319 @@
+{{-- layout --}}
+@extends('layouts.contentLayoutMaster')
+
+{{-- page title --}}
+@section('title','Payment Input')
+
+{{-- vendor styles --}}
+@section('vendor-style')
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/flag-icon/css/flag-icon.min.css')}}">
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/data-tables/css/jquery.dataTables.min.css')}}">
+<link rel="stylesheet" type="text/css"
+  href="{{asset('vendors/data-tables/extensions/Responsive/css/responsive.dataTables.min.css')}}">
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/data-tables/css/select.dataTables.min.css')}}">
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/sweetalert/sweetalert.css')}}">
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/select2/select2.min.css')}}">
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/select2/select2-materialize.css')}}">
+
+@endsection
+
+{{-- page style --}}
+@section('page-style')
+<link rel="stylesheet" type="text/css" href="{{asset('css/pages/data-tables.css')}}">
+
+<style>
+.text-wrap{
+  white-space:normal;
+}
+.width-200{
+  width:200px;
+}
+</style>
+@endsection
+
+
+{{-- page content --}}
+@section('content')
+<div class="section section-data-tables">
+
+  <!-- Page Length Options -->
+  <div class="row">
+    <div class="col s12">
+      <div class="card animate fadeUp">
+        <div class="card-content">
+          <div class="row">
+            <div class="col s4">
+              <a class="mb-6 btn waves-effect waves-light blue darken-2" href="{{route('dashboard.index')}}" >< Dashboard</a>
+            </div>
+          </div>
+          <div class="row">
+            <div class="col s12">
+              <h4 class="card-title">Payment Input</h4>
+            </div>
+
+          </div>
+
+
+          <div class="row">
+            <div class="col s12">
+                <div id="html-view-validations">
+                  <form class="formValidate" id="formValidate" action="{{route('payment_input.post')}}" method="POST">
+                    @csrf
+                    @method('POST')
+                    <div class="row">
+
+                      <div class="col m12">
+                        <label for="customer">Customer*</label>
+                        <div class="input-field" style="margin-top:0px;">
+                          <select class="select2 browser-default" name="customer" id="customer" placeholder="Cari customer" required>
+                            <option value="">Pilih customer</option>
+                          @foreach ($customer as $key)
+                            <option value="{{$key->id}}">{{$key->cust_id}} - {{$key->nama}} - {{$key->alias}}</option>
+                          @endforeach
+                          </select>
+                        </div>
+                      </div>
+
+                      <div class="input-field col l12 m12" style="display:none;">
+                        <label for="no_identitas">No Identitas*</label>
+                        <input class="validate" required="" readonly id="no_identitas" placeholder="" name="no_identitas" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12">
+                        <label for="nama">Nama*</label>
+                        <input class="validate"  readonly id="nama" placeholder="" name="nama" type="text">
+                      </div>
+                      <div class="input-field col l12 m12">
+                        <label for="alias">Alias*</label>
+                        <input class="validate"  readonly id="alias" placeholder="" name="alias" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12">
+                        <label for="alamat">Alamat*</label>
+                        <input class="validate"  readonly id="alamat" placeholder="" name="alamat" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12" style="display:none;">
+                        <label for="hp">HP*</label>
+                        <input class="validate"  readonly id="hp" placeholder="" name="hp" type="text">
+                      </div>
+
+
+                      <div class="input-field col l12 m12" id="nama_layanan_field">
+                        <label for="nama_layanan">Nama Layanan*</label>
+                        <input class="validate" id="nama_layanan" readonly placeholder="" name="nama_layanan" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12">
+                        <label for="harga">Harga*</label>
+                        <input class="validate" readonly id="harga" placeholder="" name="harga" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12" id="nominal_pajak_field">
+                        <label for="nominal_pajak">Nominal Pajak*</label>
+                        <input class="validate" readonly id="nominal_pajak" placeholder="" name="nominal_pajak" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12" id="nominal_pajak_field">
+                        <label for="total_tagihan">Total Tagihan*</label>
+                        <input class="validate" readonly id="total_tagihan" placeholder="" name="total_tagihan" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12" id="nominal_pajak_field">
+                        <label for="sudah_bayar">Sudah Dibayar*</label>
+                        <input class="validate" readonly id="sudah_bayar" placeholder="" name="sudah_bayar" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12" id="nominal_pajak_field">
+                        <label for="bayar">Jumlah Bayar*</label>
+                        <input class="validate" id="bayar" placeholder="" required name="bayar" type="text">
+                      </div>
+
+                      <div class="input-field col s12">
+                        <button id="tambah-button" class="btn waves-effect waves-light right" type="submit" name="action">Bayar
+                          <i class="material-icons right">send</i>
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scroll - vertical, dynamic height -->
+
+</div>
+@if (session()->has('urls'))
+    <script>
+      
+        window.open('{{session()->get('urls')}}', "_blank");
+    </script>
+@endif
+
+
+@endsection
+
+{{-- vendor scripts --}}
+@section('vendor-script')
+<script src="{{asset('vendors/data-tables/js/jquery.dataTables.min.js')}}"></script>
+<script src="{{asset('vendors/data-tables/extensions/Responsive/js/dataTables.responsive.min.js')}}"></script>
+<script src="{{asset('vendors/data-tables/js/dataTables.select.min.js')}}"></script>
+<script src="{{asset('vendors/jquery-validation/jquery.validate.min.js')}}"></script>
+<script src="{{asset('vendors/sweetalert/sweetalert.min.js')}}"></script>
+<script src="{{asset('vendors/select2/select2.full.min.js')}}"></script>
+@endsection
+
+{{-- page script --}}
+@section('page-script')
+<script src="{{asset('js/scripts/data-tables.js')}}"></script>
+<script src="{{asset('js/scripts/advance-ui-modals.js')}}"></script>
+<script src="{{asset('js/scripts/form-select2.js')}}"></script>
+<script>
+
+$('#customer').on('change', function() {
+  $.ajax({
+      type: 'GET',
+      url: "{{route('api.get_customer')}}",
+      data: {
+        _token:$('meta[name="csrf-token"]').attr('content'),
+        _method: 'GET',
+        id:this.value
+      },
+      statusCode: {
+
+      200: function(data) {
+
+        if (Object.keys(data).length === 0) {
+          $('#no_identitas').val("");
+          $('#nama').val("");
+          $('#alamat').val("");
+          $('#hp').val("");
+          $('#nama_layanan').val("");
+          $('#harga').val("");
+          $('#nominal_pajak').val("");
+          $('#total_tagihan').val("");
+          $('#sudah_bayar').val("");
+          $('#alias').val("");
+        }else {
+            response = data.data
+
+            $('#no_identitas').val(response.no_identitas);
+            $('#nama').val(response.nama);
+            $('#alias').val(response.alias);
+            $('#alamat').val(response.alamat);
+            $('#hp').val(response.hp);
+            $('#nama_layanan').val(response.nama_layanan);
+            $('#harga').val(response.harga);
+            $('#nominal_pajak').val(response.nominal_pajak);
+            $('#total_tagihan').val(response.nominal_bayar);
+            $('#sudah_bayar').val(response.sudah_bayar);
+
+        }
+
+      },
+      400: function(data) {
+          var data = data;
+          var message = data.responseJSON.message;
+            M.toast({ html: "Error! "+data.responseJSON.message })
+
+      },
+      500: function(data) {
+          M.toast({ html: "Error! Something Wrong, please contact Administrator!" })
+
+      },
+    },
+  });
+});
+
+
+
+$("#formValidate").validate({
+  rules: {
+    customer: {
+      required: true
+    },
+    bayar: {
+      required: true,
+      number:true
+    },
+    },
+    //For custom messages
+    messages: {
+    name:{
+      required: "Isikan nama!",
+    },
+
+    },
+    errorElement : 'div',
+    errorPlacement: function(error, element) {
+      var placement = $(element).data('error');
+      if (placement) {
+        $(placement).append(error)
+      } else {
+    error.insertAfter(element);
+    }
+  },
+  submitHandler: function(form) {
+
+    var tagihan = parseInt($("#total_tagihan").val());
+    var sudah_bayar = parseInt($("#sudah_bayar").val());
+	//console.log(sudah_bayar +' '+tagihan);return;
+    if (sudah_bayar>=tagihan) {
+	console.log("sudah lunas");
+      @if (\App\Models\Setting::where('key', 'lock_input')->first()->value==1)
+        swal({
+         title: "Pelanggan sudah membayar lunas untuk bulan ini!",
+         text: "Apakah anda ingin melanjutkan pembayaran? jika anda melanjutkan pembayaran maka pembayaran yang Anda input akan masuk ke tagihan bulan berikutnya!",
+         icon: 'warning',
+         dangerMode: true,
+         buttons: {
+           cancel: 'Tidak, Batalkan!',
+           delete: 'Ya, Bayar Saja!'
+         }
+       }).then(function (aksi) {
+         if (aksi) {
+           form.submit();
+           $("#tambah-button").prop('disabled', true);
+           $("#tambah-button").html('Please wait...');
+
+           swal("Pembayaran berhasil!", {
+             icon: "success",
+             title: 'Berhasil',
+           });
+         } else {
+           swal("Pembayaran dibatalkan!", {
+             title: 'Dibatalkan',
+             icon: "error",
+           });
+         }
+       });
+      @else
+          swal({
+           title: "Pelanggan sudah membayar lunas untuk bulan ini!",
+           text: "Anda tidak bisa melakukan pembayaran untuk pelanggan ini!",
+           icon: 'warning',
+           dangerMode: true,
+           buttons: {
+             cancel: 'Mengerti!'
+           }
+         });
+      @endif
+    }else {
+      form.submit();
+      $("#tambah-button").prop('disabled', true);
+      $("#tambah-button").html('Please wait...');
+    }
+
+
+
+
+    }
+});
+
+
+</script>
+@endsection

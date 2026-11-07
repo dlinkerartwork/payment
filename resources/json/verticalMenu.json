@@ -1,0 +1,164 @@
+{
+  "menu": [
+    {
+      "url": "/",
+      "name": "Dashboard",
+      "i18n": "Dashboard",
+      "class": "waves-effect waves-cyan",
+      "slug": "dashboard",
+      "icon": "settings_input_svideo",
+      "tagcustom": "badge pill orange float-right mr-10"
+    },
+    {
+      "navheader": "Masterdata",
+      "icon": "more_horiz",
+      "permission": "Master Data Permission Read|Master Data Role Read|Master Data Layanan Read|Master Data User Read|Master Data Customer Read"
+    },
+
+    {
+      "url": "javascript:void(0)",
+      "name": "Authorization",
+      "i18n": "Authorization",
+      "class": "collapsible-header waves-effect waves-cyan",
+      "slug": "authorization",
+      "icon": "lock_open",
+      "tagcustom": "badge pill purple float-right mr-10",
+      "permission": "Master Data Permission Read|Master Data Role Read",
+      "submenu": [
+        {
+          "url": "authorization/permission",
+          "name": "Permission",
+          "i18n": "Permission",
+          "slug": "permission",
+          "permission": "Master Data Permission Read"
+        },
+        {
+          "url": "authorization/role",
+          "name": "Role",
+          "i18n": "RoleSeed",
+          "slug": "role",
+          "permission": "Master Data Role Read"
+        }
+      ]
+    },
+
+    {
+      "url": "layanan",
+      "name": "Layanan",
+      "i18n": "Layanan",
+      "class": "waves-effect waves-cyan",
+      "icon": "vibration",
+      "slug": "layanan",
+      "permission": "Master Data Layanan Read"
+    },
+
+    {
+      "url": "user",
+      "name": "User",
+      "i18n": "User",
+      "class": "waves-effect waves-cyan",
+      "icon": "person_outline",
+      "slug": "user",
+      "permission": "Master Data User Read"
+    },
+
+    {
+      "url": "customer",
+      "name": "Customer",
+      "i18n": "Customer",
+      "class": "waves-effect waves-cyan",
+      "icon": "person_outline",
+      "slug": "customer",
+      "permission": "Master Data Customer Read"
+    },
+    {
+     "url": "connection",
+      "name": "Connection",
+      "i18n": "Connection",
+      "class": "waves-effect waves-cyan",
+      "icon": "device_hub",
+      "slug": "connection",
+      "permission": "Master Data Customer Read"
+    },
+    {
+      "url": "hotspot",
+      "name": "Hotspot",
+      "i18n": "Hotspot",
+      "class": "waves-effect waves-cyan",
+      "icon": "wifi",
+      "slug": "hotspot",
+      "permission": "Master Data Hotspot Update"
+    },
+    {
+      "navheader": "Payment",
+      "icon": "more_horiz",
+      "permission": "Payment Input|Payment History Read|Payment Rekapitulasi|Status Pembayaran|Cari Pelanggan"
+    },
+
+    {
+      "url": "payment/cari_pelanggan",
+      "name": "Cari_pelanggan",
+      "i18n": "Cari_pelanggan",
+      "class": "waves-effect waves-cyan",
+      "icon": "person_outline",
+      "slug": "payment/cari_pelanggan",
+      "permission": "Cari Pelanggan"
+    },
+
+    {
+      "url": "payment/input",
+      "name": "Payment_input",
+      "i18n": "Payment_input",
+      "class": "waves-effect waves-cyan",
+      "icon": "attach_money",
+      "slug": "payment/input",
+      "permission": "Payment Input"
+    },
+
+    {
+      "url": "payment/history",
+      "name": "Payment_history",
+      "i18n": "Payment_history",
+      "class": "waves-effect waves-cyan",
+      "icon": "history",
+      "slug": "payment/history",
+      "permission": "Payment History Read"
+    },
+
+    {
+      "url": "payment/rekapitulasi",
+      "name": "Payment_rekapitulasi",
+      "i18n": "Payment_rekapitulasi",
+      "class": "waves-effect waves-cyan",
+      "icon": "format_list_bulleted",
+      "slug": "payment/rekapitulasi",
+      "permission": "Payment Rekapitulasi"
+    },
+
+    {
+      "url": "payment/status",
+      "name": "Payment_status",
+      "i18n": "Payment_status",
+      "class": "waves-effect waves-cyan",
+      "icon": "check",
+      "slug": "payment/status",
+      "permission": "Status Pembayaran"
+    },
+
+    {
+      "navheader": "Setting",
+      "icon": "more_horiz",
+      "permission": "Setting General Read"
+    },
+
+    {
+      "url": "setting/general",
+      "name": "General",
+      "i18n": "General",
+      "class": "waves-effect waves-cyan",
+      "icon": "settings",
+      "slug": "setting/general",
+      "permission": "Setting General Read"
+    }
+  ]
+}

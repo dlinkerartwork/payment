@@ -1,0 +1,80 @@
+<?php
+
+namespace App\Console\Commands;
+
+use Illuminate\Console\Command;
+use App\Models\Customer;
+use App\Models\Invoice;
+use App\Models\Langganan;
+use App\Models\Layanan;
+use App\Mikromon;
+use Illuminate\Support\Str;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Validator;
+use laravelcollective\remote;
+use Illuminate\Support\Facades\DB;
+use Carbon\Carbon;
+
+class PaymentCheck extends Command
+{
+    /**
+     * The name and signature of the console command.
+     *
+     * @var string
+     */
+    protected $signature = 'payment:check';
+
+    /**
+     * The console command description.
+     *
+     * @var string
+     */
+    protected $description = 'Command description';
+
+    /**
+     * Create a new command instance.
+     *
+     * @return void
+     */
+    public function __construct()
+    {
+        parent::__construct();
+    }
+
+    /**
+     * Execute the console command.
+     *
+     * @return int
+     */
+    public function handle()
+    {		
+      $customer = Customer::all();
+      $langganan = Langganan::all();
+      $nama_layanan="";
+      foreach ($customer as $cust){
+        foreach($langganan->where('customer_id','=',$cust->id)->where('status','=',1) as $lgg){
+              
+          $jumlah = 0;
+          $first_day = Carbon::create(date("Y"),date("m"), 1, 00,00,00);
+          $last_day = Carbon::create(date("Y"),date("m"), 15, 23,59,59);
+          foreach ($lgg->invoice->where('payment_date','>=', $first_day)->where('payment_date','<=',$last_day)->where('langganan_id','=',$lgg->id) as $invoice){
+            $jumlah += $invoice->bayar;
+            
+          }
+          $mikro=New Mikromon();
+          $tagihan = $lgg->harga+$lgg->harga_pajak;
+          if ($jumlah < $lgg->harga+$lgg->harga_pajak){
+            $layanan = DB::table('layanan')
+            ->select('id', 'nama')
+            ->where('id','=',$lgg->layanan_id)
+            ->get();
+            echo "customer_id=".$cust->id." cust_id=".$cust->cust_id." lgg_id=".$lgg->id." tagihan=".$tagihan." bayar=".$jumlah." ".$layanan[0]->nama." Offline \n";
+            $mikro->updateMikrotik($lgg->id,$cust->cust_id,0,$lgg->username);
+            $lgn=Langganan::find($lgg->id);
+            $lgn->status=0;
+            $lgn->save();
+          }
+        } 
+      }
+    }
+}

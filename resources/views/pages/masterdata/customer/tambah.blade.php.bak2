@@ -1,0 +1,445 @@
+{{-- layout --}}
+@extends('layouts.contentLayoutMaster')
+
+{{-- page title --}}
+@section('title','Tambah Customer')
+
+{{-- vendor styles --}}
+@section('vendor-style')
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/flag-icon/css/flag-icon.min.css')}}">
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/data-tables/css/jquery.dataTables.min.css')}}">
+<link rel="stylesheet" type="text/css"
+  href="{{asset('vendors/data-tables/extensions/Responsive/css/responsive.dataTables.min.css')}}">
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/data-tables/css/select.dataTables.min.css')}}">
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/sweetalert/sweetalert.css')}}">
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/select2/select2.min.css')}}">
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/select2/select2-materialize.css')}}">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
+
+@endsection
+
+{{-- page style --}}
+@section('page-style')
+<link rel="stylesheet" type="text/css" href="{{asset('css/pages/data-tables.css')}}">
+
+<style>
+.text-wrap{
+  white-space:normal;
+}
+.width-200{
+  width:200px;
+}
+.layanan{
+  display:inline; 
+  margin-left:5px; 
+  border:1px solid grey; 
+  padding:5px 5px 2px; 
+  border-radius:4px
+}
+.layanan sup{
+  cursor:pointer;
+}
+.layanan-item{
+  display: flex; 
+  flex: 1 1 auto !important;
+}
+
+.layanan-item.text-danger{
+  cursor:pointer;
+}
+.text-danger{
+  color:red;
+}
+</style>
+@endsection
+
+
+{{-- page content --}}
+@section('content')
+<div class="section section-data-tables">
+
+  <!-- Page Length Options -->
+  <div class="row">
+    <div class="col s12">
+      <div class="card animate fadeUp">
+        <div class="card-content">
+          <div class="row">
+            <div class="col s6">
+              <h4 class="card-title">Tambah Customer</h4>
+            </div>
+
+          </div>
+
+
+          <div class="row">
+            <div class="col s12">
+                <div id="html-view-validations">
+                  <form class="formValidate" id="formValidate" action="{{route('customer.post')}}" method="POST">
+                    @csrf
+                    @method('POST')
+                    <div class="row">
+                      <div class="input-field col l12 m12">
+                        <label for="no_identitas">No Identitas*</label>
+                        <input class="validate" required="" id="no_identitas" name="no_identitas" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12">
+                        <label for="nama">Nama*</label>
+                        <input class="validate" required="" id="nama" name="nama" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12">
+                        <label for="alias">Alias*</label>
+                        <input class="validate" required="" id="alias" name="alias" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12">
+                        <label for="alamat">Alamat*</label>
+                        <input class="validate" required="" id="alamat" name="alamat" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12">
+                        <label for="hp">HP*</label>
+                        <input class="validate" required="" id="hp" name="hp" type="text">
+                      </div>
+
+                      <div id="list_layanan" class="col l12 m12 s12 mt-2" >
+                      <label for="layanan">Layanan*</label>
+                        <ul id="dlist" class="list-group">
+                        </ul>
+                      </div>
+                      <div class="input-field col l12 m12 s12" style="margin-top: 0px;">
+                        <!-- <label for="harga">Harga*</label> -->
+                        <div id="row_harga" style="display:none" class="row">
+                          <div class="col l6 m6 s6" style="text-align:end;">Total: </div>
+                          <div class="validate col l4 m4 s4" id="harga" style="text-align-last: justify; border-top:1px solid gray;"></div>
+                          <div class="col l2 m2 s2"></div>
+                        </div>
+                      </div>
+                      
+                      <div class="col l12 m12 s12">
+                      <div id="add-layanan" class="btn" style="margin:0 0 15px 10px; cursor:pointer; background-color:#3f51b5;"><div class="fa fa-plus"></div> Layanan</div>
+                        <input type="hidden" id="layanan_id" name="layanan_id"/>
+                      </div>
+                      <div class="col l12 m12 s12" id="divlayanan" style="display:none">
+                        <div class="input-field" style="margin-top:0px;">
+                          <select class="select2 browser-default" name="layanan" id="layanan" placeholder="Cari layanan" required>
+                            <option value="">-- Pilih Layanan--</option>
+                          @foreach ($layanan as $key)
+                            <option value="{{$key->id}}" data-harga='{{$key->harga}}'>{{$key->nama}}</option>
+                          @endforeach
+                          </select>
+                        </div>
+                      </div>
+                      
+                      <div class="input-field col l12 m12" id="nama_layanan_field" style="display:none;">
+                        <label for="nama_layanan">Nama Layanan*</label>
+                        <input class="validate" id="nama_layanan" name="nama_layanan" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12" id="username_field" style="display:none;" >
+                        <label for="username">Username*</label>
+                        <input class="validate" required="" id="username" name="username" type="text" value="">
+                      </div>
+
+                      <div class="input-field col l12 m12"  id="password_field" style="display:none;" >
+                        <label for="password">Password*</label>
+                        <input class="validate" required="" id="password" name="password" type="text" value="">
+                      </div>
+
+                      <div id="ip_address_field" class="input-field col l12 m12" style="display:none;" >
+                        <label for="alamat">IP Address (Optional)</label>
+                        <input class="validate" required="" id="ip_address" name="ip_address" type="text" value="">
+                      </div>
+                      <div id="add-item" class="col l12 m12 s12" style="display: none; justify-content: center;">
+                        <div id="btn-add" class="btn btn-primary btn-small">Add</div>
+                      </div>
+                      
+                      <div class="col m12 s12 l12">
+                        <label for="pajak">Pajak*</label>
+                        <div class="input-field" style="margin-top:0px;">
+                          <select class="select2 browser-default" name="pajak" id="pajak" placeholder="Cari pajak" required>
+                            <option value="0">Tidak</option>
+                            <option value="1">Ya</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div class="input-field col l12 m12" id="nominal_pajak_field" style="display:none;">
+                        <label for="nominal_pajak">Nominal Pajak*</label>
+                        <input class="validate" id="nominal_pajak" name="nominal_pajak" type="text">
+                      </div>
+
+			                <div class="col m12">
+                        <label for="status">Status*</label>
+                        <div class="input-field" style="margin-top:0px;">
+                          <select class="select2 browser-default" name="status" id="status" placeholder="Pilih Status" required>                            
+                            <option value="1" selected>On</option>
+			                      <option value="0">Off</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div class="input-field col s12">
+                        <button id="tambah-button" class="btn waves-effect waves-light right" type="submit" name="action">Submit
+                          <i class="material-icons right">send</i>
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scroll - vertical, dynamic height -->
+
+</div>
+
+
+<form id="form_delete" action="{{route('permission.delete')}}" method="post">
+  @csrf
+  @method('DELETE')
+<input id="permission_delete_id" type="hidden" name="id" value="">
+</form>
+@endsection
+
+{{-- vendor scripts --}}
+@section('vendor-script')
+<script src="{{asset('vendors/data-tables/js/jquery.dataTables.min.js')}}"></script>
+<script src="{{asset('vendors/data-tables/extensions/Responsive/js/dataTables.responsive.min.js')}}"></script>
+<script src="{{asset('vendors/data-tables/js/dataTables.select.min.js')}}"></script>
+<script src="{{asset('vendors/jquery-validation/jquery.validate.min.js')}}"></script>
+<script src="{{asset('vendors/sweetalert/sweetalert.min.js')}}"></script>
+<script src="{{asset('vendors/select2/select2.full.min.js')}}"></script>
+@endsection
+
+{{-- page script --}}
+@section('page-script')
+<script src="{{asset('js/scripts/data-tables.js')}}"></script>
+<script src="{{asset('js/scripts/advance-ui-modals.js')}}"></script>
+<script src="{{asset('js/scripts/form-select2.js')}}"></script>
+<script>
+
+window.addEventListener('load', function () {
+  check_layanan();
+});
+
+$('#add-layanan').on('click', function(){
+  let element = document.getElementById('layanan');
+    element.value = "";
+    let text = $('#layanan :selected').text();
+    document.getElementById('select2-layanan-container').innerHTML = "-- Pilih Layanan --";
+    $('#select2-layanan-container').attr("title", "");
+    
+  $('#btn-add').attr("disabled",true);
+  $('#add-item').css("display","flex");
+  $('#add-item').show();
+  $('#divlayanan').show();
+  $('#add-layanan').hide();
+});
+$('#btn-add').on('click',function(){
+
+  const li=document.createElement('li');
+  const div0=document.createElement('div');
+  const div1=document.createElement('div');
+  const div2=document.createElement('div');
+  const div3=document.createElement('div');
+  
+  li.classList.add('list-group-item');
+  div0.classList.add('row');
+
+  div1.classList.add('col');
+  div1.classList.add('l6');
+  div1.classList.add('m6');
+  div1.classList.add('s6');
+  div1.innerHTML=$('#layanan :selected').text();
+  
+  div2.classList.add('col');
+  div2.classList.add('l4');
+  div2.classList.add('m4');
+  div2.classList.add('s4');
+  div2.style.textAlignLast='justify';
+  div2.innerHTML='Rp. '+$('#layanan :selected').attr('data-harga');
+  let row_harga = document.getElementById('row_harga');
+  let harga = document.getElementById('harga');
+  row_harga.style.display="block";
+  let num=""; 
+  if(harga.innerHTML !==""){
+    num = harga.innerHTML.split(" ")[1];
+  }
+
+  let layanan_id = document.getElementById('layanan_id');
+  layanan_id.value+= $('#layanan :selected').val()+",";
+  
+  harga.innerHTML=Math.round($('#layanan :selected').attr('data-harga')) + Math.round(num);
+  harga.innerHTML = 'Rp. ' + parseFloat(harga.innerHTML).toFixed(2);
+  harga.focus();
+  div3.classList.add('col');
+  div3.classList.add('fa');
+  div3.classList.add('fa-trash');
+  div3.classList.add('text-danger');
+  div3.classList.add('hapus');
+  div3.setAttribute("data-id",$('#layanan :selected').val());
+  div3.setAttribute("onclick","remove(this)");
+  div3.style.cursor='pointer';
+  
+  div0.appendChild(div1);
+  div0.appendChild(div2);
+  div0.appendChild(div3);
+  li.appendChild(div0);
+  document.getElementById('dlist').appendChild(li);
+  
+  $('#btn-add').attr("disabled", true);
+  $('#btn-add').hide();
+  $('#add-layanan').show();
+  $('#divlayanan').hide();              
+  $('#username_field').hide();
+  $('#password_field').hide();             
+  $('#ip_address_field').hide();             
+});
+
+function remove(e){
+  e.parentNode.parentNode.parentNode.removeChild(e.parentNode.parentNode);
+  let harga =document.getElementById('harga');
+  let num = harga.innerHTML.split(" ")[1];
+  num = num - Math.round($('#layanan :selected').attr('data-harga'));
+  harga.innerHTML = 'Rp. ' + parseFloat(num).toFixed(2);
+  if(num=="0"){$('#row_harga').hide();}
+}
+
+$('#layanan').on('change', function() {
+  check_layanan();
+  if (this.value == 11) {
+    $('#nama_layanan_field').show();
+  }else if(this.value == 1){
+    $('#status_field').show();	
+  }else{
+    $('#nama_layanan_field').hide();
+    $('#status_field').hide();
+  }
+});
+
+function check_layanan(){
+  var e = document.getElementById("layanan");
+  var text = e.options[e.selectedIndex].text;
+  var l = document.getElementById("nama_layanan");
+  var nama=l.value;
+
+	if(text.includes("HOTSPOT") ){
+    $('#username_field').show();
+    $('#password_field').show();
+    $('#ip_address_field').hide();
+    $('#btn-add').show();
+    $('#btn-add').attr("disabled", false);
+    // check_userpass();
+      
+  }
+  else if(text.includes("FTTH")){
+    $('#ip_address_field').show();
+    $('#username_field').hide();
+    $('#password_field').hide();
+    $('#btn-add').show();
+    $('#btn-add').attr("disabled", false);
+  }
+  else{
+    $('#ip_address_field').hide();
+    $('#username_field').hide();
+    $('#password_field').hide();
+    $('#btn-add').show();
+    $('#btn-add').attr("disabled", false);
+  } 
+}
+
+// $('#username').on('keyup', function() {
+//   check_userpass();
+// });
+
+// $('#password').on('keyup', function() {
+//   check_userpass();
+// });
+
+function check_userpass(){
+  if($('#username').val().length >=4 && $("#password").val().length>=4 ){
+    $('#btn-add').attr("disabled", false);
+  }
+  else{
+    $('#btn-add').attr("disabled", true);
+  }
+}
+
+$('#pajak').on('change', function() {
+  if (this.value == 1) {
+    $('#nominal_pajak_field').show();
+
+  }else {
+    $('#nominal_pajak_field').hide();
+  }
+});
+
+$("#formValidate").validate({
+  rules: {
+    no_identitas: {
+      number:true
+    },
+    nama:{
+        required: true,
+      },
+    alias:{
+        required: true,
+      },
+    alamat:{
+        required: true,
+      },
+    hp: {
+      required: true,
+      number: true
+    },
+    layanan_id: {
+      required: true,
+    },
+    // harga: {
+    //     required: true,
+    //     number:true
+    //   },
+    pajak: {
+        required: true,
+      },
+    nominal_pajak: {
+        number: true,
+      },
+    },
+    //For custom messages
+    messages: {
+      name:{
+        required: "Isikan nama!",
+      },
+      layanan_id:{
+        required: "Silakan pilih layanan!",
+      },
+
+    },
+    errorElement : 'div',
+    errorPlacement: function(error, element) {
+      var placement = $(element).data('error');
+      if (placement) {
+        $(placement).append(error)
+      } else {
+    error.insertAfter(element);
+    }
+  },
+  submitHandler: function(form) {
+    form.submit();
+    $("#tambah-button").prop('disabled', true);
+    $("#tambah-button").html('Please wait...');
+        }
+});
+
+
+
+
+</script>
+@endsection

@@ -1,0 +1,300 @@
+{{-- layout --}}
+@extends('layouts.contentLayoutMaster')
+
+{{-- page title --}}
+@section('title','Tambah Customer')
+
+{{-- vendor styles --}}
+@section('vendor-style')
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/flag-icon/css/flag-icon.min.css')}}">
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/data-tables/css/jquery.dataTables.min.css')}}">
+<link rel="stylesheet" type="text/css"
+  href="{{asset('vendors/data-tables/extensions/Responsive/css/responsive.dataTables.min.css')}}">
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/data-tables/css/select.dataTables.min.css')}}">
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/sweetalert/sweetalert.css')}}">
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/select2/select2.min.css')}}">
+<link rel="stylesheet" type="text/css" href="{{asset('vendors/select2/select2-materialize.css')}}">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/4.7.0/css/font-awesome.min.css">
+
+@endsection
+
+{{-- page style --}}
+@section('page-style')
+<link rel="stylesheet" type="text/css" href="{{asset('css/pages/data-tables.css')}}">
+
+<style>
+.text-wrap{
+  white-space:normal;
+}
+.width-200{
+  width:200px;
+}
+
+</style>
+@endsection
+
+
+{{-- page content --}}
+@section('content')
+<div class="section section-data-tables">
+
+  <!-- Page Length Options -->
+  <div class="row">
+    <div class="col s12">
+      <div class="card animate fadeUp">
+        <div class="card-content">
+          <div class="row">
+            <div class="col s6">
+              <h4 class="card-title">Tambah Customer</h4>
+            </div>
+
+          </div>
+
+
+          <div class="row">
+            <div class="col s12">
+                <div id="html-view-validations">
+                  <form class="formValidate" id="formValidate" action="{{route('customer.post')}}" method="POST">
+                    @csrf
+                    @method('POST')
+                    <div class="row">
+                      <div class="input-field col l12 m12">
+                        <label for="no_identitas">No Identitas*</label>
+                        <input class="validate" required="" id="no_identitas" name="no_identitas" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12">
+                        <label for="nama">Nama*</label>
+                        <input class="validate" required="" id="nama" name="nama" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12">
+                        <label for="alias">Alias*</label>
+                        <input class="validate" required="" id="alias" name="alias" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12">
+                        <label for="alamat">Alamat*</label>
+                        <input class="validate" required="" id="alamat" name="alamat" type="text">
+                      </div>
+
+                      <div class="input-field col l12 m12">
+                        <label for="hp">HP*</label>
+                        <input class="validate" required="" id="hp" name="hp" type="text">
+                      </div>
+
+                      <div class="col m12">
+                        <label for="layanan">Layanan*</label>
+                        <div class="input-field" style="margin-top:0px;">
+                          <select class="select2 browser-default" name="layanan" id="layanan" placeholder="Cari layanan" required>
+                          @foreach ($layanan as $key)
+                            <option value="{{$key->id}}">{{$key->nama}}</option>
+                          @endforeach
+                          </select>
+                        </div>
+                      </div>
+
+                      <div class="input-field col l12 m12" id="nama_layanan_field" style="display:none;">
+                        <label for="nama_layanan">Nama Layanan*</label>
+                        <input class="validate" id="nama_layanan" name="nama_layanan" type="text">
+                      </div>
+                      
+
+                      <div class="input-field col l12 m12" id="username_field" style="display:none;" >
+                        <label for="username">Username*</label>
+                        <input class="validate" required="" id="username" name="username" type="text" value="">
+                      </div>
+
+                      <div class="input-field col l12 m12"  id="password_field" style="display:none;" >
+                        <label for="password">Password*</label>
+                        <input class="validate" required="" id="password" name="password" type="text" value="">
+                      </div>
+
+                      <div id="ip_address_field" class="input-field col l12 m12" style="display:none;" >
+                        <label for="alamat">IP Address (Optional)</label>
+                        <input class="validate" required="" id="ip_address" name="ip_address" type="text" value="">
+                      </div>
+
+                      <div class="input-field col l12 m12">
+                        <label for="harga">Harga*</label>
+                        <input class="validate" required="" id="harga" name="harga" type="text">
+                      </div>
+
+                      <div class="col m12">
+                        <label for="pajak">Pajak*</label>
+                        <div class="input-field" style="margin-top:0px;">
+                          <select class="select2 browser-default" name="pajak" id="pajak" placeholder="Cari pajak" required>
+                            <option value="0">Tidak</option>
+                            <option value="1">Ya</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div class="input-field col l12 m12" id="nominal_pajak_field" style="display:none;">
+                        <label for="nominal_pajak">Nominal Pajak*</label>
+                        <input class="validate" id="nominal_pajak" name="nominal_pajak" type="text">
+                      </div>
+
+			                <div class="col m12">
+                        <label for="status">Status*</label>
+                        <div class="input-field" style="margin-top:0px;">
+                          <select class="select2 browser-default" name="status" id="status" placeholder="Pilih Status" required>                            
+                            <option value="1" selected>On</option>
+			                      <option value="0">Off</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div class="input-field col s12">
+                        <button id="tambah-button" class="btn waves-effect waves-light right" type="submit" name="action">Submit
+                          <i class="material-icons right">send</i>
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Scroll - vertical, dynamic height -->
+
+</div>
+
+
+<form id="form_delete" action="{{route('permission.delete')}}" method="post">
+  @csrf
+  @method('DELETE')
+<input id="permission_delete_id" type="hidden" name="id" value="">
+</form>
+@endsection
+
+{{-- vendor scripts --}}
+@section('vendor-script')
+<script src="{{asset('vendors/data-tables/js/jquery.dataTables.min.js')}}"></script>
+<script src="{{asset('vendors/data-tables/extensions/Responsive/js/dataTables.responsive.min.js')}}"></script>
+<script src="{{asset('vendors/data-tables/js/dataTables.select.min.js')}}"></script>
+<script src="{{asset('vendors/jquery-validation/jquery.validate.min.js')}}"></script>
+<script src="{{asset('vendors/sweetalert/sweetalert.min.js')}}"></script>
+<script src="{{asset('vendors/select2/select2.full.min.js')}}"></script>
+@endsection
+
+{{-- page script --}}
+@section('page-script')
+<script src="{{asset('js/scripts/data-tables.js')}}"></script>
+<script src="{{asset('js/scripts/advance-ui-modals.js')}}"></script>
+<script src="{{asset('js/scripts/form-select2.js')}}"></script>
+<script>
+
+window.addEventListener('load', function () {
+  check_layanan();
+});
+
+$('#layanan').on('change', function() {
+  check_layanan();
+  if (this.value == 11) {
+    $('#nama_layanan_field').show();
+  }else if(this.value == 1){
+    $('#status_field').show();	
+  }else{
+    $('#nama_layanan_field').hide();
+    $('#status_field').hide();
+  }
+});
+
+function check_layanan(){
+  var e = document.getElementById("layanan");
+  var text = e.options[e.selectedIndex].text;
+  var l = document.getElementById("nama_layanan");
+  var nama=l.value;
+
+	if(text.includes("HOTSPOT") ){
+    $('#username_field').show();
+    $('#password_field').show();
+    $('#ip_address_field').hide();
+  }
+  else if(text.includes("FTTH")){
+    console.log('PPPOE');
+    $('#ip_address_field').show();
+    $('#username_field').hide();
+    $('#password_field').hide();
+  }
+  else{
+    $('#ip_address_field').hide();
+    $('#username_field').hide();
+    $('#password_field').hide();
+  } 
+}
+
+$('#pajak').on('change', function() {
+  if (this.value == 1) {
+    $('#nominal_pajak_field').show();
+
+  }else {
+    $('#nominal_pajak_field').hide();
+  }
+});
+
+$("#formValidate").validate({
+  rules: {
+    no_identitas: {
+      number:true
+    },
+    nama:{
+        required: true,
+      },
+    alias:{
+        required: true,
+      },
+    alamat:{
+        required: true,
+      },
+    hp: {
+      required: true,
+      number: true
+    },
+    layanan: {
+      required: true,
+    },
+    harga: {
+        required: true,
+        number:true
+      },
+    pajak: {
+        required: true,
+      },
+    nominal_pajak: {
+        number: true,
+      },
+    },
+    //For custom messages
+    messages: {
+    name:{
+      required: "Isikan nama!",
+    },
+
+    },
+    errorElement : 'div',
+    errorPlacement: function(error, element) {
+      var placement = $(element).data('error');
+      if (placement) {
+        $(placement).append(error)
+      } else {
+    error.insertAfter(element);
+    }
+  },
+  submitHandler: function(form) {
+    form.submit();
+    $("#tambah-button").prop('disabled', true);
+    $("#tambah-button").html('Please wait...');
+        }
+});
+
+
+
+
+</script>
+@endsection

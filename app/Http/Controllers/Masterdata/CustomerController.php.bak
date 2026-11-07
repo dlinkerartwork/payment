@@ -1,0 +1,359 @@
+<?php
+
+namespace App\Http\Controllers\Masterdata;
+require "../vendor/autoload.php";
+use Spatie\Permission\Models\Role;
+use App\Http\Controllers\Controller;
+use Illuminate\Http\Request;
+use App\Helpers\Helper;
+use App\Models\Layanan;
+use App\Models\Customer;
+use App\Models\Invoice;
+use App\RouterosAPI;
+use App\Client;
+use App\Query;
+use Illuminate\Support\Str;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Validator;
+use laravelcollective\remote;
+use Illuminate\Support\Facades\DB;
+
+class CustomerController extends Controller
+{
+	
+    public function index()
+    {
+      $pageConfigs = Helper::getPageConfigs();
+      $breadcrumbs = [
+        ["link" => "/", "name" => __('locale.Home')], ["name" => "Customer"]
+      ];
+
+      $customer = Customer::all();
+
+      return view('pages.masterdata.customer.index', compact('pageConfigs', 'breadcrumbs', 'customer'));
+    }
+    
+    public function addresslist() {
+      // Initiate client with config object
+    	$client = new Client([
+      		'host' => config('services.mikrotik.host'),
+     		'user' => config('services.mikrotik.user'),
+        	'pass' => config('services.mikrotik.pass'),
+    	]);    
+
+    	// Create "where" Query object for RouterOS
+    	$query =
+      	   (new Query('/ip/address/print'));
+    	   // Send query and read response from RouterOS
+    	   $response = $client->query($query)->read();
+
+    	return dd ( $response);
+    }    
+
+    public function add()
+    {
+      $pageConfigs = Helper::getPageConfigs();
+      $breadcrumbs = [
+        ["link" => "/", "name" => __('locale.Home')], ["name" => "Customer"]
+      ];
+
+      $layanan = Layanan::all();
+
+      return view('pages.masterdata.customer.tambah', compact('pageConfigs', 'breadcrumbs', 'layanan'));
+    }
+
+    public function edit($id)
+    {
+      $pageConfigs = Helper::getPageConfigs();
+      $breadcrumbs = [
+        ["link" => "/", "name" => __('locale.Home')], ["name" => "Customer"]
+      ];
+
+      $customer = Customer::find($id);
+      $layanan = Layanan::all();
+
+      return view('pages.masterdata.customer.edit', compact('pageConfigs', 'breadcrumbs', 'layanan','customer'));
+    }
+    
+    public function post(Request $request)
+    {
+      // if (Customer::where('no_identitas', $request->no_identitas)->first()) {
+      //   return redirect(route('customer.index'))->with('warning','No Identitas sudah didaftarkan!');
+      // }
+
+      $customer = new Customer;
+      $customer->cust_id = Helper::setCustomerId();
+      $customer->no_identitas = $request->no_identitas;
+      $customer->nama = $request->nama;
+      $customer->alias = $request->alias;
+      $customer->alamat = $request->alamat;
+      $customer->hp = $request->hp;
+      $customer->layanan_id = $request->layanan;
+      $customer->status = $request->status;
+      if ($request->layanan==11) {
+        $customer->nama_layanan = $request->nama_layanan;
+      }else {
+        $layanan = Layanan::find($request->layanan);
+        $customer->nama_layanan = $layanan->nama;
+      }
+      $customer->harga = $request->harga;
+      $customer->pajak = $request->pajak;
+
+      if ($request->pajak==1) {
+        $customer->harga_pajak = $request->nominal_pajak;
+      }
+
+      $customer->save();
+
+      return redirect(route('customer.index'))->with('success','Customer has been saved!');
+    }
+
+    public function update(Request $request,$id)
+    {
+      // if (Customer::where('no_identitas', $request->no_identitas)->where('id', '!=',$id)->first()) {
+      //   return redirect(route('customer.index'))->with('warning','No Identitas sudah didaftarkan!');
+      // }
+
+      $customer = Customer::find($id);
+      $customer->no_identitas = $request->no_identitas;
+      $customer->nama = $request->nama;
+      $customer->alias = $request->alias;
+      $customer->alamat = $request->alamat;
+      $customer->hp = $request->hp;
+      $customer->layanan_id = $request->layanan;
+
+      if ($request->layanan==11) {
+        $customer->nama_layanan = $request->nama_layanan;
+      }else {
+        $layanan = Layanan::find($request->layanan);
+        $customer->nama_layanan = $layanan->nama;
+      }
+      $customer->harga = $request->harga;
+      $customer->pajak = $request->pajak;
+      
+      if ($request->pajak==1) {
+        $customer->harga_pajak = $request->nominal_pajak;
+      }
+
+      if($customer->layanan_id == 1){
+	$customer->status = $request->status;
+      	$client = new Client([
+     		'host' => config('services.mikrotik.host'),
+		'user' => config('services.mikrotik.user'),
+       		'pass' => config('services.mikrotik.pass'),
+    	]); 
+      	$list = 'isolir-ftth';
+      	$query = (new Query('/ip/firewall/address-list/print'));
+     		$response = $client->query($query)->read();
+		foreach ($response as $row) {
+			if(isset($row['comment'])){		
+				$id=$row['.id'];
+				$comment = $row['comment'];    	
+				if (Str::contains($comment,$customer->cust_id)){
+					if($customer->status==0){
+						$this->disableftth($list,'yes',$id);
+					}else{
+						$this->disableftth($list,'no',$id);
+					}
+				} 	 
+			}
+		}
+	}
+	$customer->save();
+
+      return redirect(route('customer.index'))->with('success','Customer has been saved!');
+    }
+
+    public function delete(Request $request)
+    {
+      $customer = Customer::find($request->id);
+      $customer->delete();
+
+      return redirect(route('customer.index'))->with('success','Customer has been deleted!');
+    }
+
+    
+    public function block(Request $request)
+    {	$name = $request->nama_layanan;
+	
+	if(Str::contains($name,'FTTH')){
+		$API = new RouterosAPI();
+		$iphost=config('services.mikrotik.host');
+		$userhost=config('services.mikrotik.user');
+		$passwdhost=config('services.mikrotik.pass');
+	
+		if ($API->connect($iphost, $userhost, $passwdhost)){	
+      			$response = $API->comm("/ip/firewall/address-list/print");
+		
+			foreach ($response as $row) {	
+				$id=$row['.id'];
+				if(isset($row['comment'])){
+					$comment = $row['comment'];    	
+					$cust_id = str_pad($request->cust_id, 5, "0", STR_PAD_LEFT);
+	
+					if (Str::contains($comment,$cust_id)){
+						$API->comm("/ip/firewall/address-list/set", array(
+							".id" => $id,
+							"disabled" => "yes",
+     						));
+						$customer = Customer::find($request->id);
+      						$customer->status = 1;
+      						$customer->save();
+					} 
+	         		}
+			 
+			} 
+	
+			$API->disconnect();
+	   	}
+	}else if(Str::contains($name,'PPPOE')){
+	
+	 	$client = new Client([
+     			'host' => config('services.pppoemikrotik.pppoehost'),
+			'user' => config('services.pppoemikrotik.pppoeuser'),
+       			'pass' => config('services.pppoemikrotik.pppoepass'),
+    		]);		
+		$qSecret = (new Query('/ppp/secret/print'));
+     		$secret = $client->query($qSecret)->read();
+		$qActive = (new Query('/ppp/active/print'));
+     		$active = $client->query($qActive)->read();
+
+		$profile="";
+		foreach ($secret as $sc) {
+			
+			switch ($name){
+				case Str::contains($name,"20mbps"):
+					$profile='profile-20mbps';
+					break;
+				case Str::contains($name,"25mbps"):
+					$profile='profile-25mbps';
+					break;
+				case Str::contains($name,"30mbps"):
+					$profile='profile-30mbps';
+					break;
+				default:
+					$profile='isolir';
+			}
+			if(Str::contains($sc['comment'],$request->cust_id)){	
+				$query = new Query('/ppp/secret/set');
+				$query->equal('profile', $profile);
+				$query->equal('.id', $sc['.id']);			 		
+				$result = $client->query($query)->read();
+
+				foreach($active as $ac){
+					//echo $ac['comment']." = ".$name." ".$ac['.id']." \n";
+					if (Str::contains($ac['comment'],$request->cust_id)){
+						$activeQ = new Query('/ppp/active/remove');
+						$activeQ->equal('.id', $ac['.id']); 
+						$activeR = $client->query($activeQ)->read();
+					}
+				}
+			}
+		}
+		
+		$customer = Customer::find($request->id);
+		$customer->status = 1;
+      		$customer->save();
+		
+		
+	}
+      	return redirect(route('customer.index'))->with('success', 'Customer has been disabled!');
+    }
+
+    public function disableftth($name,$disable,$id){
+	// Start Uji Coba
+	$client = new Client([
+     		'host' => config('services.mikrotik.host'),
+		'user' => config('services.mikrotik.user'),
+       		'pass' => config('services.mikrotik.pass'),
+    	]);    
+
+    	$query = (new Query('/ip/firewall/address-list/print'))->where('list',$name);
+     	$response = $client->query($query)->read();
+	
+	if(is_null($id)){	 
+   		foreach($response as $cl){ 
+			$query = new Query('/ip/firewall/address-list/set');
+			$query->equal('disabled', $disable);
+			$query->equal('.id', $cl['.id']);			 		
+			$result = $client->query($query)->read();
+   		}
+	}else{
+		$query = new Query('/ip/firewall/address-list/set');
+		$query->equal('disabled', $disable);
+		$query->equal('.id', $id);			 		
+		$result = $client->query($query)->read();
+	}
+    }    
+	
+    public function active(Request $request)
+    {
+	$name = $request->nama_layanan;
+	 	
+	 	//echo "nama ".$name; return;
+	if(Str::contains($name,'FTTH')){
+		$client = new Client([
+     			'host' => config('services.mikrotik.host'),
+			'user' => config('services.mikrotik.user'),
+       			'pass' => config('services.mikrotik.pass'),
+    		]);		 
+      		$query = new Query('/ip/firewall/address-list/print');
+		$response = $client->query($query)->read();
+		 
+		foreach ($response as $row) {
+			$id=$row['.id']; 
+			
+			if(isset($row['comment'])){
+				$comment = $row['comment'];    			 
+				if (Str::contains($comment,$request->cust_id)){
+					$query = new Query('/ip/firewall/address-list/set');
+					$query->equal('disabled', 'no');
+					$query->equal('.id', $id);			 		
+					$result = $client->query($query)->read();						
+						
+					$customer = Customer::find($request->id);
+      					$customer->status = 0;
+      					$customer->save();
+				} 
+			}
+		}
+	 }
+	 else if(Str::contains($name,'PPPOE')){
+		$client = new Client([
+     			'host' => config('services.pppoemikrotik.pppoehost'),
+			'user' => config('services.pppoemikrotik.pppoeuser'),
+       			'pass' => config('services.pppoemikrotik.pppoepass'),
+    		]);
+		$qSecret = (new Query('/ppp/secret/print'));
+     		$secret = $client->query($qSecret)->read();
+		$qActive = (new Query('/ppp/active/print'));
+     		$active = $client->query($qActive)->read();
+
+		foreach ($secret as $sc) {
+			
+			if(Str::contains($sc['comment'],$request->cust_id)){
+						
+				$query = new Query('/ppp/secret/set');
+				$query->equal('profile', 'isolir');
+				$query->equal('.id', $sc['.id']);			 		
+				$result = $client->query($query)->read();
+
+				foreach($active as $ac){
+					//echo $ac['comment']." = ".$name." ".$ac['.id']." \n";
+					if (Str::contains($ac['comment'],$request->cust_id)){
+						$activeQ = new Query('/ppp/active/remove');
+						$activeQ->equal('.id', $ac['.id']); 
+						$activeR = $client->query($activeQ)->read();
+					}
+				}
+			}
+		}
+		$customer = Customer::find($request->id);
+      		$customer->status = 0;
+      		$customer->save();
+			 
+	}
+      	return redirect(route('customer.index'))->with('success', 'Customer has been enabled!');
+    }
+
+}

@@ -1,0 +1,15 @@
+00302 FTTH Offline
+00446 FTTH Offline
+00734 FTTH Offline
+00871 FTTH Offline
+00404 FTTH Offline
+00932 FTTH Offline
+00965 FTTH Offline
+00999 FTTH Offline
+00485 FTTH Offline
+01285 FTTH Offline
+01318 FTTH Offline
+00294 PPPOE Profil=isolir Offline
+00400 PPPOE Profil=isolir Offline
+00650 PPPOE Profil=isolir Offline
+00516 PPPOE Profil=isolir Offline
