@@ -584,6 +584,16 @@ function cekinput(x){
     btn_pay.setAttribute("disabled",true);
   }
 }
+// Prevent accidental double-click submissions on both payment forms.
+$('#formValidate, #prepaidForm').on('submit', function (event) {
+  if ($(this).data('submitting')) {
+    event.preventDefault();
+    return false;
+  }
+  $(this).data('submitting', true);
+  $(this).find('button[type="submit"]').prop('disabled', true);
+});
+
 $('#lunas').on('click', function() {
 
   var btn_pay= document.getElementsByClassName('tambah');
