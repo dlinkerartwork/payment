@@ -12,7 +12,7 @@ class Helper
     public static function setNomorInvoice()
     {
       $prefix = Setting::where('key', 'prefix_nomor_invoice')->first()->value;
-      $counter = Setting::where('key', 'counter_nomor_invoice')->first();
+      $counter = Setting::where('key', 'counter_nomor_invoice')->lockForUpdate()->firstOrFail();
       $length = Setting::where('key', 'panjang_nomor_invoice')->first();;
       $nomor_register = substr(str_repeat(0, (int)$length->value).(int)$counter->value, - (int)$length->value);
       $result = str_replace("{NOMOR}",(string)$nomor_register,$prefix);
