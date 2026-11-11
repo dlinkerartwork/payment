@@ -101,6 +101,7 @@
                   
                   <form class="formValidate" id="formValidate" action="{{route('payment_input.payment')}}" method="POST">
                     @csrf
+                     <input type="hidden" name="submission_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
                     @method('POST')
                     <input type="hidden" id="customer_id" name="customer" value="" />
                     <input type="hidden" id="langganan_id" name="langganan_id" value="" />
@@ -117,6 +118,7 @@
                         </div>
                         <form id="prepaidForm" action="{{route('payment_input.prepaid')}}" method="POST">
                           @csrf
+                           <input type="hidden" name="submission_key" value="{{ (string) \Illuminate\Support\Str::uuid() }}">
                           @method('POST')
                         <div  style="padding:0 10px;height:fit-content">
                           <h6 class="col s6 m6 l6">Berapa bulan?</h6>
@@ -268,7 +270,8 @@
           console.log('not valid');
            return;
         }
-      $('#prepaidForm').submit();
+      $('#prepaidPay').prop('disabled', true);
+       $('#prepaidForm').submit();
       $("#tambah-button").prop('disabled', true);
       $("#tambah-button").html('Please wait...');
   });
