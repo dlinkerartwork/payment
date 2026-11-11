@@ -22,6 +22,29 @@ use Illuminate\Support\Facades\Http;
 
 class InputPaymentController extends Controller
 {
+    /**
+     * Repeated HTTP POSTs must not create duplicate invoices. Row uniqueness
+     * is enforced by MariaDB, and failed submissions roll back automatically.
+     */
+    private function submitOnce(Request $request, callable $store)
+    {
+        $request->validate(['submission_key' => 'required|uuid']);
+
+        return DB::transaction(function () use ($request, $store) {
+            $inserted = DB::table('payment_submissions')->insertOrIgnore([
+                'submission_key' => $request->input('submission_key'),
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+
+            if (!$inserted) {
+                return redirect()->route('payment_input.index')
+                    ->with('warning', 'Pembayaran sudah diproses. Periksa riwayat sebelum menginput ulang.');
+            }
+            return $store();
+        }, 3);
+    }
+
     public function index()
     {
       $pageConfigs = Helper::getPageConfigs();
@@ -34,6 +57,13 @@ class InputPaymentController extends Controller
     }
 
     public function payment(Request $request)
+    {
+        return $this->submitOnce($request, function () use ($request) {
+            return $this->storePayment($request);
+        });
+    }
+
+    private function storePayment(Request $request)
     {
 		if (!$request->customer) {
 			return redirect(route('payment_input.index'))->with('warning','Pilih Customer terlebih dahulu!');
@@ -70,11 +100,12 @@ class InputPaymentController extends Controller
 		$tgl_bayar="";
 		$lgg_id=array();
 		$invoices=[];
+		$invoiceNumber = Helper::setNomorInvoice();
 		if(count($langganan_id)>1){
 			for($i=0; $i<count($langganan_id);$i++){
 				array_push($lgg_id,$langganan_id[$i]);
 				$invoice = new Invoice;
-				$invoice->nomor = Helper::setNomorInvoice();
+				$invoice->nomor = $invoiceNumber;
 				$invoice->customer_id = $customer->id;
 				$invoice->langganan_id = $langganan_id[$i];
 				$invoice->user_id = Auth::id();
@@ -104,7 +135,7 @@ class InputPaymentController extends Controller
 		}
 		else{
 			$invoice = new Invoice;
-			$invoice->nomor = Helper::setNomorInvoice();
+			$invoice->nomor = $invoiceNumber;
 			$invoice->customer_id = $customer->id;
 			$invoice->langganan_id = $request->langganan_id;
 			$invoice->user_id = Auth::id();
@@ -156,7 +187,7 @@ class InputPaymentController extends Controller
 				// return $this->responseSuccess($sudah);
 			}
 			
-		$nomor = implode(",", $nomor);
+		$nomor = implode(",", array_unique($nomor));
 		$selisih= $total-$sudah-$bayar;
 		$subtotal=$total-$sudah;
 
@@ -200,6 +231,13 @@ $text .= '
 
 	 
     public function prepaid(Request $request)
+    {
+        return $this->submitOnce($request, function () use ($request) {
+            return $this->storePrepaid($request);
+        });
+    }
+
+    private function storePrepaid(Request $request)
     {
 		$tanggal = $request->tanggal;
 		$nominal = $request->nominal; 
@@ -293,13 +331,14 @@ $text .= '
 				 
 			
 		}
+		$invoiceNumber = Helper::setNomorInvoice();
 		for($j=0;$j<count($langganan_id);$j++){
 			 
 
 			array_push($lgg_id,$langganan_id[$j]);
 			 
 			$invoice = new Invoice;
-			$invoice->nomor = Helper::setNomorInvoice();
+			$invoice->nomor = $invoiceNumber;
 			$invoice->customer_id = $customer->id;
 			$invoice->langganan_id = $langganan_id[$j];
 			$invoice->user_id = Auth::id();
@@ -350,7 +389,7 @@ $text .= '
 				$sudah += intval($past->bayar); 
 			}
 		$sudah_bayar+=$sudah;	
-		$nomor = implode(",", $nomor);
+		$nomor = implode(",", array_unique($nomor));
 		 
 		$text ='------------------
 *Pembayaran*
