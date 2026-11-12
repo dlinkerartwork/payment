@@ -92,8 +92,20 @@ class HistoryPaymentController extends Controller
       ["link" => "/", "name" => __('locale.Home')], ["name" => "History Payment"]
     ];
 
-    $invoice = Invoice::find($id);
-    return view('pages.payment.history.detail', compact('pageConfigs', 'breadcrumbs', 'invoice'));
+    $invoice = Invoice::with(['customer', 'user'])->findOrFail($id);
+    // A receipt number may have multiple service lines. Scope by customer as
+    // well to avoid accidentally combining unrelated historical records.
+    $invoiceItems = Invoice::where('nomor', $invoice->nomor)
+      ->where('customer_id', $invoice->customer_id)
+      ->orderBy('id')
+      ->get();
+    $totalHarga = $invoiceItems->sum('harga');
+    $totalBayar = $invoiceItems->sum('bayar');
+
+    return view('pages.payment.history.detail', compact(
+      'pageConfigs', 'breadcrumbs', 'invoice', 'invoiceItems',
+      'totalHarga', 'totalBayar'
+    ));
   }
 
   public function edit($id)
