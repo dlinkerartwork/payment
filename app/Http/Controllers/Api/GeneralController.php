@@ -200,9 +200,12 @@ class GeneralController extends BaseController
 			if (!$invoice) {
 				return $this->responseError("Invoice not found!",404);
 			}
-			$invoiceItems = Invoice::where('nomor', $invoice->nomor)
-				->where('customer_id', $invoice->customer_id)
-				->orderBy('id')->get();
+			$invoiceItems = $invoice->nomor
+				? Invoice::where('nomor', $invoice->nomor)
+					->where('customer_id', $invoice->customer_id)
+					->where('user_id', $invoice->user_id)
+					->orderBy('id')->get()
+				: collect([$invoice]);
 			$amountDue = $invoiceItems->sum('harga');
 			$amountPaid = $invoiceItems->sum('bayar');
 			$connector = new NetworkPrintConnector(Setting::where('key', 'ip_printer')->first()->value, 9100);
