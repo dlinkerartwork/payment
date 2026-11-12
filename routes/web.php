@@ -65,6 +65,8 @@ Route::group(['middleware' => ['auth','status']], function(){
   
   Route::group(['middleware' => ['lock_input']], function(){
     Route::get('/payment/input', 'Payment\InputPaymentController@index')->name('payment_input.index')->middleware(['permission:Payment Input']);
+    // Customer details for the session-authenticated payment form (API token not required).
+    Route::get('/payment/customer-details', 'Api\GeneralController@getCustomer')->name('payment_input.customer_details')->middleware(['permission:Payment Input']);
     Route::post('/payment/input', 'Payment\InputPaymentController@payment')->name('payment_input.payment')->middleware(['permission:Payment Input']);
     Route::post('/payment/prepaid', 'Payment\InputPaymentController@prepaid')->name('payment_input.prepaid')->middleware(['permission:Payment Input']);
 	// Route::post('/payment/input', 'Payment\InputPaymentController@payall')->name('payment_input.payall')->middleware(['permission:Payment Input']);
