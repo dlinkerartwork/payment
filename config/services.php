@@ -31,6 +31,8 @@ return [
     ],
     
     'mikrotik' => [
+      // Opt-out for isolated local payment tests; enabled by default everywhere.
+      'write_enabled' => env('MIKROTIK_WRITE_ENABLED', true),
       'host' => env('host'),
       'user' => env('user'),
       'pass' => env('pass'),
