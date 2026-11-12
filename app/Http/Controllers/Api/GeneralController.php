@@ -196,22 +196,28 @@ class GeneralController extends BaseController
 		}else
 		{
 			// Print dari History Pembayaran
-			$invoice = Invoice::find($request->id);
+			$invoice = Invoice::with(['customer', 'user'])->find($request->id);
 			if (!$invoice) {
 				return $this->responseError("Invoice not found!",404);
 			}
+			$invoiceItems = Invoice::where('nomor', $invoice->nomor)
+				->where('customer_id', $invoice->customer_id)
+				->orderBy('id')->get();
+			$amountDue = $invoiceItems->sum('harga');
+			$amountPaid = $invoiceItems->sum('bayar');
 			$connector = new NetworkPrintConnector(Setting::where('key', 'ip_printer')->first()->value, 9100);
 			$printer = new Printer($connector);
-			/* Information for the receipt */
+			/* Print all services with the same receipt number once. */
 			$items = array(
-				new item("Tagihan Internet", "Rp ".number_format($invoice->harga+$invoice->harga_pajak,0,".",",")),
 				new item($invoice->customer->cust_id." - ".$invoice->customer->nama, ""),
 				new item("Tanggal Bayar: ".$invoice->payment_date, ""),
 			);
-			$subtotal = new item('Subtotal', "Rp ".number_format($invoice->harga,0,".",","));
-			$total = new item('Total', "Rp ".number_format($invoice->harga,0,".",","));
-			$bayar = new item('Bayar', "Rp ".number_format($invoice->bayar,0,".",","));
-			// $kembali = new item('kembali', "Rp ".number_format($invoice->bayar-($invoice->harga+$invoice->harga_pajak),0,".",","));
+			foreach ($invoiceItems as $line) {
+				$items[] = new item($line->nama_layanan, "Rp ".number_format($line->bayar,0,".",","));
+			}
+			$subtotal = new item('Total Tagihan', "Rp ".number_format($amountDue,0,".",","));
+			$total = new item('Total', "Rp ".number_format($amountDue,0,".",","));
+			$bayar = new item('Bayar', "Rp ".number_format($amountPaid,0,".",","));
 
 			/* Start the printer */
 			$logo = EscposImage::load(public_path()."/images/icon/logo.png", false);
