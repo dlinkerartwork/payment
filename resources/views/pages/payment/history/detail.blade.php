@@ -136,7 +136,7 @@
                       </div>
 
                       <div class="input-field col s12">
-                        <button id="btn_print" type="button" class="btn waves-effect waves-light center-align blue darken-2" href="{{route('api.print_invoice')}}">Print
+                        <button id="btn_print" type="button" class="btn waves-effect waves-light center-align blue darken-2" href="{{route('payment_history.print_receipt')}}">Print
                             <i class="material-icons right">print</i>
                           </button>
 
@@ -228,7 +228,7 @@ $("#btn_print").on('click',function(){
 
   $.ajax({
       type: 'POST',
-      url: "{{route('api.print_invoice')}}",
+      url: "{{route('payment_history.print_receipt')}}",
       data: values,
       statusCode: {
 
