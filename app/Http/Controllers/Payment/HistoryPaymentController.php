@@ -109,10 +109,13 @@ class HistoryPaymentController extends Controller
     $invoice = Invoice::with(['customer', 'user'])->findOrFail($id);
     // A receipt number may have multiple service lines. Scope by customer as
     // well to avoid accidentally combining unrelated historical records.
-    $invoiceItems = Invoice::where('nomor', $invoice->nomor)
-      ->where('customer_id', $invoice->customer_id)
-      ->orderBy('id')
-      ->get();
+    $invoiceItems = $invoice->nomor
+      ? Invoice::where('nomor', $invoice->nomor)
+          ->where('customer_id', $invoice->customer_id)
+          ->where('user_id', $invoice->user_id)
+          ->orderBy('id')
+          ->get()
+      : collect([$invoice]);
     $totalHarga = $invoiceItems->sum('harga');
     $totalBayar = $invoiceItems->sum('bayar');
 
