@@ -22,6 +22,18 @@ use Carbon\Carbon;
 class HistoryPaymentController extends Controller
 {
 
+  // Presentation-only grouping; never merge invoices lacking a receipt number.
+  private function receiptGroups($rows)
+  {
+    return $rows->groupBy(function ($row) {
+      if (!$row->nomor) {
+        return 'row:' . $row->id;
+      }
+      return 'receipt:' . $row->customer_id . ':' . $row->user_id . ':' . $row->nomor;
+    });
+  }
+
+
   public function input()
   {
     $pageConfigs = Helper::getPageConfigs();
@@ -49,20 +61,21 @@ class HistoryPaymentController extends Controller
     // echo $request->petugas();return; 
     if ($request->petugas==-1) {
       // $invoice = Invoice::where('payment_date', '>=',$start_date)->where('payment_date', '<=',$finish_date)->get();
-      $invoice = DB::table('invoice')->select('invoice.id','invoice.nomor','invoice.nama_layanan','customer.cust_id','customer.nama as nama_customer','customer.alias','invoice.harga','invoice.bayar','invoice.payment_date','users.name as user_name')
+      $invoice = DB::table('invoice')->select('invoice.id','invoice.customer_id','invoice.user_id','invoice.nomor','invoice.nama_layanan','customer.cust_id','customer.nama as nama_customer','customer.alias','invoice.harga','invoice.bayar','invoice.payment_date','users.name as user_name')
                                      ->join('customer','customer.id','invoice.customer_id')
                                      ->join('users','users.id','invoice.user_id')
                                      ->where('payment_date', '>=',$start_date)->where('payment_date', '<=',$finish_date)->get();
     }else {
       // $invoice = Invoice::where('user_id', $request->petugas)->where('payment_date', '>=',$start_date)->where('payment_date', '<=',$finish_date)->get();
-      $invoice = DB::table('invoice')->select('invoice.id','invoice.nomor','invoice.nama_layanan','customer.cust_id','customer.nama as nama_customer','customer.alias','invoice.harga','invoice.bayar','invoice.payment_date','users.name as user_name')
+      $invoice = DB::table('invoice')->select('invoice.id','invoice.customer_id','invoice.user_id','invoice.nomor','invoice.nama_layanan','customer.cust_id','customer.nama as nama_customer','customer.alias','invoice.harga','invoice.bayar','invoice.payment_date','users.name as user_name')
                                      ->join('customer','customer.id','invoice.customer_id')
                                      ->join('users','users.id','invoice.user_id')
                                      ->where('user_id', $request->petugas)->where('payment_date', '>=',$start_date)->where('payment_date', '<=',$finish_date)->get();
     }
 	// return dd($invoice);
     $petugas = $request->petugas;
-    return view('pages.payment.history.result_input', compact('pageConfigs', 'breadcrumbs', 'invoice','start_date','finish_date','petugas'));
+    $receiptGroups = $this->receiptGroups($invoice);
+    return view('pages.payment.history.result_input', compact('pageConfigs', 'breadcrumbs', 'invoice', 'receiptGroups', 'start_date', 'finish_date', 'petugas'));
   }
 
   
@@ -82,7 +95,8 @@ class HistoryPaymentController extends Controller
       $invoice = Invoice::where('user_id', Auth::id())->get();
     }
 
-    return view('pages.payment.history.index', compact('pageConfigs', 'breadcrumbs', 'invoice'));
+    $receiptGroups = $this->receiptGroups($invoice);
+    return view('pages.payment.history.index', compact('pageConfigs', 'breadcrumbs', 'invoice', 'receiptGroups'));
   }
 
   public function show($id)
