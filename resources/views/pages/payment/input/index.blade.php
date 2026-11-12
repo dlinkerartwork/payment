@@ -186,6 +186,14 @@
                       
                         <ul id="dlist" class="list-group">
                         </ul>
+                        <div id="bayar-semua-container" style="display:none; text-align:center; margin:20px 0;">
+                          <button type="button" id="bayar-semua" class="btn waves-effect waves-light blue darken-2" disabled>
+                            Bayar Semua <i class="material-icons right">payment</i>
+                          </button>
+                          <div id="bayar-semua-hint" class="grey-text" style="margin-top:8px; font-size:12px;">
+                            Isi nominal pada setiap langganan yang belum lunas untuk membayar dalam satu invoice.
+                          </div>
+                        </div>
                       </div>
                       <div class="d-flex row justify-content-between gap-3 ">
                         <div id="lunas" style="display:none; background-color:green;" class="btn waves-effect waves-light lunas mt-2">
@@ -278,6 +286,8 @@
 $('#customer').on('change', function() {
   const dlist = document.getElementById('dlist');
   dlist.innerHTML="";
+  $('#bayar-semua-container').hide();
+  $('#bayar-semua').prop('disabled', true);
   $('#prepaidCust').val(this.value);
   $.ajax({
       type: 'GET',
@@ -326,7 +336,8 @@ $('#customer').on('change', function() {
             sudah += layanan.sudah_bayar; 
               x+=1;
           });
-          $("#lgn-title").show();  
+          $("#lgn-title").show();
+          updatePaymentButtons();  
 
 
           let container = $('#tgl');
@@ -528,7 +539,7 @@ function addLayanan(layanan, x){
   intb.setAttribute("placeholder","Rp. 0");
   // intb.setAttribute("onkeyup","setNominal();");
   // intb.setAttribute("onClick","this.select();");
-  intb.setAttribute("oninput","this.value = this.value.replace(/[^0-9.]/g, '');");
+  intb.setAttribute("oninput","this.value = this.value.replace(/[^0-9]/g, ''); updatePaymentButtons();");
   intb.setAttribute("onkeyup","cekinput("+x+")");
   
   label_b.innerHTML="Bayar*";
@@ -550,6 +561,7 @@ function addLayanan(layanan, x){
   div7.setAttribute("data-layanan_id",layanan.layanan_id);
   div7.setAttribute("data-nama_layanan",layanan.nama_layanan);
   div7.setAttribute("data-harga",layanan.nominal_bayar);
+  div7.setAttribute("data-sudah-bayar", layanan.sudah_bayar || 0);
   div7.setAttribute("data-num",x);
   div7.setAttribute("disabled",true);
   
@@ -573,15 +585,103 @@ function addLayanan(layanan, x){
   dlist.appendChild(li);
 }
 
-function cekinput(x){
-  var intb = document.getElementsByClassName('bayar')[x];
-  var btn_pay= document.getElementsByClassName('tambah')[x];
-  if(intb.value > 0  && intb.value!=""){
-    btn_pay.removeAttribute("disabled");
-  }else{
-    btn_pay.setAttribute("disabled",true);
-  }
+// Update every payment action from the actual values in the service rows.
+// A full payment row remains locked; valid partial payments are still allowed.
+function updatePaymentButtons() {
+  var rows = $('#dlist > li');
+  var payable = 0;
+  var entered = 0;
+  var allValid = true;
+
+  rows.each(function() {
+    var input = $(this).find('.bayar');
+    var button = $(this).find('.tambah');
+    if (!input.length || !button.length) return;
+
+    var isPayable = !input.prop('readonly');
+    var amount = Number(input.val());
+    var remaining = Number(button.attr('data-harga')) -
+                    Number(button.attr('data-sudah-bayar'));
+
+    if (!isPayable || remaining <= 0) {
+      button.attr('disabled', true);
+      return;
+    }
+
+    payable++;
+    if (input.val() !== '' && Number.isSafeInteger(amount) && amount > 0 && amount <= remaining) {
+      entered++;
+    } else if (input.val() !== '') {
+      allValid = false;
+    }
+  });
+
+  // A combined submission is only offered for two or more unpaid services.
+  var allFilled = payable >= 2 && entered === payable && allValid;
+  $('#bayar-semua-container').toggle(payable >= 2);
+  $('#bayar-semua').prop('disabled', !allFilled || !!$('#formValidate').data('submitting'));
+
+  rows.each(function() {
+    var input = $(this).find('.bayar');
+    var button = $(this).find('.tambah');
+    if (!input.length || !button.length) return;
+    var amount = Number(input.val());
+    var remaining = Number(button.attr('data-harga')) -
+                    Number(button.attr('data-sudah-bayar'));
+    var allowed = !allFilled && !input.prop('readonly') &&
+                  input.val() !== '' && Number.isSafeInteger(amount) &&
+                  amount > 0 && amount <= remaining &&
+                  !$('#formValidate').data('submitting');
+    if (allowed) {
+      button.removeAttr('disabled');
+    } else {
+      button.attr('disabled', true);
+    }
+  });
 }
+
+function cekinput(x) {
+  updatePaymentButtons();
+}
+
+// Collect one line for every unpaid service, then POST them as a single invoice.
+// The controller issues one invoice number for the entire form submission.
+$('#bayar-semua').on('click', function() {
+  updatePaymentButtons();
+  if ($(this).prop('disabled') || $('#formValidate').data('submitting')) return;
+
+  var ids = [], services = [], names = [], prices = [], amounts = [];
+  $('#dlist > li').each(function() {
+    var input = $(this).find('.bayar');
+    var button = $(this).find('.tambah');
+    if (!input.length || input.prop('readonly')) return;
+
+    var amount = Number(input.val());
+    var remaining = Number(button.attr('data-harga')) -
+                    Number(button.attr('data-sudah-bayar'));
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > remaining) return;
+
+    ids.push(button.attr('data-langganan_id'));
+    services.push(button.attr('data-layanan_id'));
+    names.push(button.attr('data-nama_layanan'));
+    prices.push(button.attr('data-harga'));
+    amounts.push(amount);
+  });
+
+  if (ids.length < 2 || ids.length !== $('#dlist .bayar:not([readonly])').length) {
+    alert('Isi nominal valid pada semua layanan yang belum lunas.');
+    return;
+  }
+
+  $('#customer_id').val($('#customer').val());
+  $('#langganan_id').val(ids.join(','));
+  $('#layanan_id').val(services.join(','));
+  $('#nama_layanan').val(names.join(','));
+  $('#harga').val(prices.join(','));
+  $('#bayar').val(amounts.join(','));
+  $('#formValidate').submit();
+});
+
 // Prevent accidental double-click submissions on both payment forms.
 $('#formValidate, #prepaidForm').on('submit', function (event) {
   if ($(this).data('submitting')) {
@@ -631,6 +731,7 @@ $('#lunas').on('click', function() {
 });
 
 function pay(e){
+  if (e.hasAttribute('disabled') || $('#formValidate').data('submitting')) return;
   $('#customer_id').val( $('#customer :selected').val());
   $('#langganan_id').val(e.getAttribute('data-langganan_id'));
   $('#layanan_id').val(e.getAttribute('data-layanan_id'));
