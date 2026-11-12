@@ -134,11 +134,9 @@ tfoot{
                
                 @csrf
                 @method('DELETE')
-                <div class="btn btn-primary mt-2" id="checkAll" style="display:none;">Select All</div>
-                <div class="btn btn-primary mt-2" id="resetCheck"  style="display:none;" >Reset</div>
-                <button id="btnDeleteSelected" class="btn btn-danger mt-2" style="display:none;">
-                    <i class="fa fa-trash"></i> Delete Selected
-                </button>
+                <!-- Receipt rows are display-only; edit individual lines from Detail. -->
+                
+
                         
               <table  id="page-length-option" class="display d-none"  >
                 <thead>
@@ -161,37 +159,32 @@ tfoot{
                   @php
                     $total_semua=0;
                   @endphp
-                  @foreach ($invoice as $data)
+                  @foreach ($receiptGroups as $receiptItems)
+                    @php
+                      $data = $receiptItems->first();
+                      $hargaReceipt = $receiptItems->sum('harga');
+                      $bayarReceipt = $receiptItems->sum('bayar');
+                      $layananReceipt = $receiptItems->pluck('nama_layanan')->filter()->unique()->implode(', ');
+                      $total_semua += $bayarReceipt;
+                    @endphp
                     <tr>
+                      <td></td>
+                      <td>{{$data->nomor ?: 'Tanpa nomor #'.$data->id}}</td>
+                      <td>{{$data->cust_id}}</td>
+                      <td>{{$data->nama_customer}} ({{$data->alias}})</td>
+                      <td>{{$layananReceipt}} @if($receiptItems->count() > 1) ({{$receiptItems->count()}} detail) @endif</td>
+                      <td>{{number_format($hargaReceipt,0,".",",")}}</td>
+                      <td>{{number_format($bayarReceipt,0,".",",")}}</td>
+                      <td>{{$data->payment_date}}</td>
+                      <td>{{$data->user_name}}</td>
                       <td>
-                        <label class="switch">
-                            <input class="checkItem" name="ids[]" value="{{ $data->id }}" style="width:40px; max-height:34px; display:none" type="checkbox" >
-                            <span class="slider round" style="width:40px; max-height:34px;" ></span>
-                          </label>  
+                        @can('Payment History Update')
+                          <a class="btn round box-shadow-1 px-2 waves-effect waves-light edit cyan"
+                             href="{{route('payment_history.show',$data->id)}}" title="Lihat seluruh detail invoice">
+                            <i class="material-icons dp48">description</i>
+                          </a>
+                        @endcan
                       </td>
-                      <td>{{$data->nomor}}</td>
-                        <td>{{$data->cust_id}}</td>
-                        <td>{{$data->nama_customer}} ({{$data->alias}})</td>
-                        <td>{{$data->nama_layanan}}</td>
-                        <td>{{number_format($data->harga,0,".",",")}}</td>
-                        <td>{{number_format($data->bayar,0,".",",")}}</td>
-
-                        @php
-                          $total_semua += $data->bayar;
-                        @endphp
-                        <td>{{$data->payment_date}}</td>
-                        <td>{{$data->user_name}}</td>
-
-                        <td>
-                          @can ('Payment History Update')
-                            <a class="btn round box-shadow-1 px-2 waves-effect waves-light edit cyan" aria-haspopup="true" aria-expanded="false" href="{{route('payment_history.show',$data->id)}}">
-                            <i class="material-icons dp48">description</i></a>
-                          @endcan
-                            @can ('Payment History Delete')
-                              <button class="btn round box-shadow-1 px-2 waves-effect waves-light red accent-2" type="button" onclick="delete_data('{{$data->id}}')" aria-haspopup="true" aria-expanded="false">
-                              <i class="material-icons dp48">delete_forever</i></button>
-                            @endcan
-                          </td>
                     </tr>
                   @endforeach
 
