@@ -91,19 +91,43 @@
                       </div>
 
 
-                      <div class="input-field col l12 m12" id="nama_layanan_field">
-                        <label for="nama_layanan">Nama Layanan*</label>
-                        <input class="validate" id="nama_layanan" readonly placeholder="" name="nama_layanan" type="text" value="{{$invoice->nama_layanan}}">
-                      </div>
-
-                      <div class="input-field col l12 m12">
-                        <label for="harga">Harga*</label>
-                        <input class="validate" readonly id="harga" placeholder="" name="harga" type="text" value="{{number_format($invoice->harga,0,".",",")}}">
-                      </div>
-
-                      <div class="input-field col l12 m12" id="nominal_pajak_field">
-                        <label for="bayar">Jumlah Bayar*</label>
-                        <input class="validate" id="bayar" placeholder="" readonly required name="bayar" type="text" value="{{number_format($invoice->bayar,0,".",",")}}">
+                      <div class="col s12" style="margin:16px 0;">
+                        <h6>Rincian Layanan — Invoice {{$invoice->nomor}}</h6>
+                        <table class="striped responsive-table">
+                          <thead>
+                            <tr>
+                              <th>Layanan</th>
+                              <th>Harga</th>
+                              <th>Bayar</th>
+                              <th>Periode / Tanggal Pembayaran</th>
+                              <th>Aksi Detail</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            @foreach ($invoiceItems as $item)
+                              <tr>
+                                <td>{{$item->nama_layanan}}</td>
+                                <td>Rp {{number_format($item->harga,0,".",",")}}</td>
+                                <td>Rp {{number_format($item->bayar,0,".",",")}}</td>
+                                <td>{{$item->payment_date}}</td>
+                                <td>
+                                  @can('Payment History Update')
+                                    <a href="{{route('payment_history.edit',$item->id)}}">Edit nominal</a>
+                                  @endcan
+                                </td>
+                              </tr>
+                            @endforeach
+                          </tbody>
+                          <tfoot>
+                            <tr>
+                              <th>Total</th>
+                              <th>Rp {{number_format($totalHarga,0,".",",")}}</th>
+                              <th>Rp {{number_format($totalBayar,0,".",",")}}</th>
+                              <th></th>
+                              <th></th>
+                            </tr>
+                          </tfoot>
+                        </table>
                       </div>
 
                       <div class="input-field col l12 m12">
@@ -116,17 +140,24 @@
                             <i class="material-icons right">print</i>
                           </button>
 
+                        {{-- A multi-line receipt must not offer a misleading
+                             single-row delete action. Detail deletion logic
+                             requires separate reconciliation safeguards. --}}
+                        @if ($invoiceItems->count() === 1)
                         @can ('Payment History Delete')
                           <button id="tambah-button" class="btn waves-effect waves-light right red darken-2"  onclick="delete_data('{{$invoice->id}}')">Delete
                             <i class="material-icons right">delete_forever</i>
                           </button>
                         @endcan
+                        @endif
 
+                        @if ($invoiceItems->count() === 1)
                         @can ('Payment History Update')
                           <a id="edit-button" class="btn waves-effect waves-light right teal darken-2 mr-1" href="{{route('payment_history.edit',$invoice->id)}}">Edit Nominal
                             <i class="material-icons right">edit</i>
                           </a>
                         @endcan
+                        @endif
                       </div>
                     </div>
                   </form>
