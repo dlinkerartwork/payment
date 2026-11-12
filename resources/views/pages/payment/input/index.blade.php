@@ -281,11 +281,9 @@ $('#customer').on('change', function() {
   $('#prepaidCust').val(this.value);
   $.ajax({
       type: 'GET',
-      url: "{{route('api.get_customer')}}",
+      url: "{{route('payment_input.customer_details')}}",
       data: {
-        _token:$('meta[name="csrf-token"]').attr('content'),
-        _method: 'GET',
-        id:this.value
+        id: this.value
       },
       statusCode: {
 
