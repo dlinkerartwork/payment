@@ -45,6 +45,17 @@ class InputPaymentController extends Controller
         }, 3);
     }
 
+    /**
+     * Keep router changes enabled by default. Only an explicit opt-out on the
+     * isolated local payment_test database skips MikroTik during manual tests.
+     */
+    private function shouldUpdateMikrotik()
+    {
+        return !(app()->environment('local')
+            && DB::connection()->getDatabaseName() === 'payment_test'
+            && !config('services.mikrotik.write_enabled', true));
+    }
+
     public function index()
     {
       $pageConfigs = Helper::getPageConfigs();
@@ -125,9 +136,11 @@ class InputPaymentController extends Controller
 				$langganan = Langganan::find($langganan_id[$i]);
 				$langganan->status=1;
 				$langganan->save();
-				$mikro = New Mikromon; 
 				$invoice->save();
-				$mikro->updateMikrotik($langganan_id[$i], $customer->cust_id, 1, $langganan->username);
+				if ($this->shouldUpdateMikrotik()) {
+					$mikro = new Mikromon;
+					$mikro->updateMikrotik($langganan_id[$i], $customer->cust_id, 1, $langganan->username);
+				}
 				array_push($nomor, $invoice->nomor); 
 				
 				array_push($invoices,$invoice);
@@ -154,9 +167,11 @@ class InputPaymentController extends Controller
 			$langganan = Langganan::find($request->langganan_id);
 			$langganan->status=1;
 			$langganan->save();
-			$mikro = New Mikromon; 
 			$invoice->save();
-			$resss = $mikro->updateMikrotik($request->langganan_id, $customer->cust_id, 1, $langganan->username);
+			if ($this->shouldUpdateMikrotik()) {
+				$mikro = new Mikromon;
+				$resss = $mikro->updateMikrotik($request->langganan_id, $customer->cust_id, 1, $langganan->username);
+			}
 			 
 			array_push($nomor, $invoice->nomor);
 			array_push($invoices,$invoice);
@@ -354,8 +369,10 @@ $text .= '
 				$langganan = Langganan::find($langganan_id[$j]);
 				$langganan->status=1;
 				$langganan->save();
-				$mikro = New Mikromon; 
-				$resss = $mikro->updateMikrotik($langganan_id[$j], $customer->cust_id, 1, $langganan->username);
+				if ($this->shouldUpdateMikrotik()) {
+					$mikro = new Mikromon;
+					$resss = $mikro->updateMikrotik($langganan_id[$j], $customer->cust_id, 1, $langganan->username);
+				}
 			}
 			 
 			
