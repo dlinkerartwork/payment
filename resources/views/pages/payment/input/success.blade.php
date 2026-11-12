@@ -66,7 +66,7 @@
 
 
                 <center>
-                  <button id="btn_print" type="button" class="btn waves-effect waves-light center-align blue darken-2 mb-3" href="{{route('api.print_invoice')}}">Print
+                  <button id="btn_print" type="button" class="btn waves-effect waves-light center-align blue darken-2 mb-3" href="{{route('payment_input.print_receipt')}}">Print
                       <i class="material-icons right">print</i>
                     </button>
 
@@ -207,7 +207,7 @@ $("#btn_print").on('click',function(){
 
   $.ajax({
       type: 'POST',
-      url: "{{route('api.print_invoice')}}",
+      url: "{{route('payment_input.print_receipt')}}",
       data: values,
       statusCode: {
 
