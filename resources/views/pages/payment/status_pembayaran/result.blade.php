@@ -83,25 +83,6 @@
                     </tr>
                   @endforeach
 
-                        @if ($jumlah2 >= $lgg->harga+$lgg->harga_pajak)
-                            <td>Lunas</td>
-                        @else
-                            <td>Belum Lunas</td>
-                        @endif
-                       
-                        <!-- Bulan 1  -->
-                        @if ($jumlah >= $lgg->harga+$lgg->harga_pajak)
-                            <td>Lunas</td>
-                        @else
-                            <td>Belum Lunas</td>
-                        @endif
-
-                        </tr>
-                      
-                       
-                    @endforeach
-                  @endforeach
-
                 </tbody>
                 <tfoot>
 
