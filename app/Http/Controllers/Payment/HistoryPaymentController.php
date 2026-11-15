@@ -140,7 +140,7 @@ class HistoryPaymentController extends Controller
   {
     // Correct an allocation, not a cash receipt date or service period.
     $data = $request->validate([
-      'nominal_baru' => 'required|integer|min:0',
+      'nominal_baru' => ['required', 'regex:/^[0-9]+(?:\\.0{1,2})?$/'],
     ]);
     $newAmount = (int) $data['nominal_baru'];
 
