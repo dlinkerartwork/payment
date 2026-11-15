@@ -17,76 +17,30 @@
     </tr>
   </thead>
   <tbody>
-
-    @php
-      $tagihan = 0;
-      $data_operasional  = [0,0,0,0,0,0,0,0,0,0,0,0,0];
-      $data_bulan = [0,0,0,0,0,0,0,0,0,0,0,0,0];
-    @endphp
-
-    @foreach ($customer as $data)
-
-      <tr>
-          <td>{{$data->nama}} ({{$data->alias}})</td>
-          @php
-            $tagihan+=$data->harga+$data->harga_pajak;
-
-          @endphp
-          @for ($i=1; $i <= 12; $i++)
-            <td>
-            @php
-              $jumlah = 0;
-              $first_day = Carbon\Carbon::parse($tahun."-".substr(str_repeat(0, 2).(string)$i, - 2)."-01 00:00:00")->startOfMonth();
-              $last_day = Carbon\Carbon::parse($tahun."-".substr(str_repeat(0, 2).(string)$i, - 2)."-01 00:00:00")->endOfMonth();
-            @endphp
-            @foreach ($data->invoice->where('payment_date','>=', $first_day)->where('payment_date','<=',$last_day) as $invoice)
-              @php
-                $jumlah += $invoice->bayar;
-              @endphp
-            @endforeach
-
-            @php
-
-            if ($jumlah > 0 && $jumlah >= $data->harga+$data->harga_pajak) {
-              $data_operasional[$i] += 2000;
-            }
-
-              try {
-                $data_bulan[$i] += $jumlah;
-              } catch (\Exception $e) {
-                $data_bulan[$i]=0;
-                $data_bulan[$i] += $jumlah;
-              }
-
-
-            @endphp
-
-              {{number_format($jumlah,0,"","")}}</td>
-          @endfor
-      </tr>
-    @endforeach
-
-  </tbody>
-  <tfoot>
-    <tr>
-      <th>Total</th>
-      @for ($i=1; $i <= 12; $i++)
-        <th>{{number_format($data_bulan[$i],0,"","")}}</th>
-      @endfor
-
-    </tr>
-    <tr>
-      <th colspan="1">Operasional</th>
-      @for ($i=1; $i <= 12; $i++)
-        <th>{{number_format($data_operasional[$i],0,"","")}}</th>
-      @endfor
-    </tr>
-
-    <tr>
-      <th colspan="1">Saldo</th>
-      @for ($i=1; $i <= 12; $i++)
-        <th>{{number_format($data_bulan[$i] - $data_operasional[$i],0,"","")}}</th>
-      @endfor
-    </tr>
-  </tfoot>
+@foreach ($rows as $data)
+<tr>
+<td>{{$data->nama}} ({{$data->alias}})</td>
+@for ($month = 1; $month <= 12; $month++)
+<td>{{ (float) $data->monthly[$month] }}</td>
+@endfor
+</tr>
+@endforeach
+</tbody>
+<tfoot>
+<tr><th>Total</th>
+@for ($month = 1; $month <= 12; $month++)
+<th>{{ (float) $totals[$month] }}</th>
+@endfor
+</tr>
+<tr><th>Operasional (estimasi)</th>
+@for ($month = 1; $month <= 12; $month++)
+<th>{{ (float) $operational[$month] }}</th>
+@endfor
+</tr>
+<tr><th>Saldo (estimasi)</th>
+@for ($month = 1; $month <= 12; $month++)
+<th>{{ (float) $balance[$month] }}</th>
+@endfor
+</tr>
+</tfoot>
 </table>
