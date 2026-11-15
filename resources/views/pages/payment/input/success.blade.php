@@ -162,53 +162,19 @@ $("#btn_print").on('click',function(){
 
   values.push({ // *expand the array to include a csrf token*
     name: 'id',
-    value: '{{$lgg_id}}' // getCookie function from django docs
+    value: '{{ $invoices[0]->id }}' // DB invoice line ID, not subscription ID
   });
   
-  values.push({ // *expand the array to include a csrf token*
-    name: 'sudah',
-    value: '{{$sudah}}' // getCookie function from django docs
-  });
-  
-  values.push({ // *expand the array to include a csrf token*
-    name: 'bayar',
-    value: '{{$bayar}}' // getCookie function from django docs
-  });
-  
-  values.push({ // *expand the array to include a csrf token*
-    name: 'total',
-    value: '{{$total}}' // getCookie function from django docs
-  });
- 
-  values.push({ // *expand the array to include a csrf token*
-    name: 'tgl_bayar',
-    value: '{{$tgl_bayar}}' // getCookie function from django docs
-  });
-  
-  values.push({ // *expand the array to include a csrf token*
-    name: 'customer_id',
-    value: '{{$customer->id}}' // getCookie function from django docs
-  });
-  
-  values.push({ // *expand the array to include a csrf token*
-    name: 'nama',
-    value: '{{$customer->nama}}' // getCookie function from django docs
-  });
-  
-  values.push({ // *expand the array to include a csrf token*
-    name: 'nomor',
-    value: '{{$nomor}}' // getCookie function from django docs
-  });
-  
-  values.push({ // *expand the array to include a csrf token*
-    name: 'cust_id',
-    value: '{{$customer->cust_id}}' // getCookie function from django docs
-  });
-
   $.ajax({
       type: 'POST',
       url: "{{route('payment_input.print_receipt')}}",
       data: values,
+      error: function(xhr) {
+        enable_print();
+        var message = (xhr.responseJSON && xhr.responseJSON.message)
+          ? xhr.responseJSON.message : 'Tidak dapat mencetak struk.';
+        M.toast({ html: message });
+      },
       statusCode: {
 
       200: function(data) {
