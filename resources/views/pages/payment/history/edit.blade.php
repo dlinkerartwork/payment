@@ -140,7 +140,11 @@
 
                       <div class="input-field col l12 m12" id="nominal_pajak_field">
                         <label for="nominal_baru">Jumlah Bayar*</label>
-                        <input class="validate" id="nominal_baru" placeholder="" required name="nominal_baru" type="text" value="">
+                        <input class="validate" id="nominal_baru" placeholder="0" required min="0" step="1" name="nominal_baru" type="number" value="{{old('nominal_baru', $invoice->bayar)}}">
+                        @error('nominal_baru')
+                          <div class="red-text" role="alert">{{$message}}</div>
+                        @enderror
+                        <p>Koreksi nominal pembayaran untuk periode invoice ini. Tidak mengubah tanggal, periode tagihan, atau status koneksi layanan.</p>
                       </div>
 
                       <div class="input-field col s12">
