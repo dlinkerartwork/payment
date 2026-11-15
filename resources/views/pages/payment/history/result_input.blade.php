@@ -21,6 +21,10 @@
 <link rel="stylesheet" type="text/css" href="{{asset('css/pages/data-tables.css')}}">
 @endsection
 <style>
+  #checkAll, #resetCheck, #btnDeleteSelected, .checkItem {
+    display: none !important;
+  }
+
   #checkAll{
     opacity:1 !important;
   }
@@ -275,7 +279,7 @@ tfoot{
         $("#page-length-option tfoot").css('display','block'); 
         $("#page-length-option tfoot").show(); 
 
-        $("#checkAll").show();
+        $("#checkAll").hide();
         
     });
      
