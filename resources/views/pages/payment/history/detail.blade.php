@@ -143,13 +143,13 @@
                         {{-- A multi-line receipt must not offer a misleading
                              single-row delete action. Detail deletion logic
                              requires separate reconciliation safeguards. --}}
-                        @if ($invoiceItems->count() === 1)
                         @can ('Payment History Delete')
-                          <button id="tambah-button" type="button" class="btn waves-effect waves-light right red darken-2" onclick="delete_data('{{$invoice->id}}')">Delete
+                        @if ($invoiceItems->count() === 1 || (app()->environment('local') && DB::connection()->getDatabaseName() === 'payment_test'))
+                          <button id="tambah-button" type="button" class="btn waves-effect waves-light right red darken-2" onclick="delete_data('{{$invoice->id}}')">Delete{{ $invoiceItems->count() > 1 ? ' Nota' : '' }}
                             <i class="material-icons right">delete_forever</i>
                           </button>
-                        @endcan
                         @endif
+                        @endcan
 
                         @if ($invoiceItems->count() === 1)
                         @can ('Payment History Update')
@@ -257,7 +257,9 @@ $("#btn_print").on('click',function(){
     function delete_data(id) {
       swal({
        title: "Anda yakin?",
-       text: "Ingin menghapus Invoice?!",
+       text: @json($invoiceItems->count() > 1
+         ? 'Hapus seluruh '.$invoiceItems->count().' detail pada nota ini dari database testing?'
+         : 'Hapus invoice ini dari database testing?'),
        icon: 'warning',
        dangerMode: true,
        buttons: {
