@@ -145,7 +145,7 @@
                              requires separate reconciliation safeguards. --}}
                         @if ($invoiceItems->count() === 1)
                         @can ('Payment History Delete')
-                          <button id="tambah-button" class="btn waves-effect waves-light right red darken-2"  onclick="delete_data('{{$invoice->id}}')">Delete
+                          <button id="tambah-button" type="button" class="btn waves-effect waves-light right red darken-2" onclick="delete_data('{{$invoice->id}}')">Delete
                             <i class="material-icons right">delete_forever</i>
                           </button>
                         @endcan
@@ -268,10 +268,6 @@ $("#btn_print").on('click',function(){
        if (willDelete) {
          $("#invoice_delete_id").val(id);
          $("#form_delete").submit();
-         swal("Invoice berhasil dihapus!", {
-           icon: "success",
-           title: 'Berhasil',
-         });
        } else {
          swal("Hapus Invoice dibatalkan!", {
            title: 'Dibatalkan',
