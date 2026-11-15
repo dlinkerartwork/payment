@@ -136,6 +136,10 @@ class InputPaymentController extends Controller
 				$langganan = Langganan::find($langganan_id[$i]);
 				$langganan->status=1;
 				$langganan->save();
+				// Preserve the legacy payment_date for subscription checks and cron.
+				// New fields distinguish cash receipt date from billing allocation.
+				$invoice->received_at = Carbon::now();
+				$invoice->billing_period = Carbon::parse($invoice->payment_date)->startOfMonth()->toDateString();
 				$invoice->save();
 				if ($this->shouldUpdateMikrotik()) {
 					$mikro = new Mikromon;
@@ -167,6 +171,10 @@ class InputPaymentController extends Controller
 			$langganan = Langganan::find($request->langganan_id);
 			$langganan->status=1;
 			$langganan->save();
+			// Preserve the legacy payment_date for subscription checks and cron.
+			// New fields distinguish cash receipt date from billing allocation.
+			$invoice->received_at = Carbon::now();
+			$invoice->billing_period = Carbon::parse($invoice->payment_date)->startOfMonth()->toDateString();
 			$invoice->save();
 			if ($this->shouldUpdateMikrotik()) {
 				$mikro = new Mikromon;
@@ -364,6 +372,10 @@ $text .= '
 			$invoice->bayar = $nominal[$j];
 			$tgl_bayar = Carbon::parse($tanggal[$j].' 00:00:00');
 			$invoice->payment_date = $tgl_bayar;
+			// Preserve the legacy payment_date for subscription checks and cron.
+			// New fields distinguish cash receipt date from billing allocation.
+			$invoice->received_at = Carbon::now();
+			$invoice->billing_period = Carbon::parse($invoice->payment_date)->startOfMonth()->toDateString();
 			$invoice->save();
 			if(Carbon::parse($tanggal[$j])==Carbon::today()){
 				$langganan = Langganan::find($langganan_id[$j]);
