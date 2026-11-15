@@ -226,8 +226,8 @@ class InputPaymentController extends Controller
 			$invoice->langganan_id = $request->langganan_id;
 			$invoice->user_id = Auth::id();
 			$invoice->layanan_id = $request->layanan_id;
-			$invoice->nama_layanan = $request->nama_layanan;
-			$invoice->harga = $request->harga;
+			$invoice->nama_layanan = $nama_layanan[0];
+			$invoice->harga = $harga[0];
 			$invoice->bayar = $mbayar[0];
 			array_push($lgg_id,$request->langganan_id);
 			if (Setting::where('key', 'lock_input')->first()->value==1) {
