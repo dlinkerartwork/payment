@@ -175,15 +175,29 @@ class HistoryPaymentController extends Controller
   {
     $invoice = Invoice::findOrFail($request->id);
 
+    // Only allow database-only deletion in the isolated local testing DB.
+    // A numbered receipt may contain several invoice lines: delete the whole
+    // receipt atomically, never leave a partially deleted multi-service receipt.
+    if ($this->isIsolatedTestDatabase()) {
+      $deleted = DB::transaction(function () use ($invoice) {
+        if ($invoice->nomor) {
+          return Invoice::where('nomor', $invoice->nomor)
+            ->where('customer_id', $invoice->customer_id)
+            ->where('user_id', $invoice->user_id)
+            ->delete();
+        }
+        return Invoice::where('id', $invoice->id)->delete();
+      });
+
+      // This test-only path does not change subscription status or access
+      // MikroTik. Dynamic payment reports reflect the deleted rows.
+      return redirect(route('payment_history.index'))
+        ->with('success', $deleted . ' detail invoice dihapus dari payment_test tanpa mengubah status layanan.');
+    }
+
     if ($this->isGroupedReceipt($invoice)) {
       return back()->with('error',
         'Invoice gabungan tidak dapat dihapus per detail. Gunakan proses koreksi transaksi terkontrol.');
-    }
-
-    // Prevent live MikroTik writes when exercising history actions in testing.
-    if ($this->isIsolatedTestDatabase()) {
-      return back()->with('error',
-        'Hapus pembayaran dinonaktifkan pada database payment_test.');
     }
 
     $customer = Customer::find($invoice->customer_id);
