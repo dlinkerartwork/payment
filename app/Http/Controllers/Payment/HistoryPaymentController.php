@@ -211,49 +211,11 @@ class HistoryPaymentController extends Controller
 
   public function deletemultiple(Request $request)
   {
-    $ids = $request->input('ids');
-    if (!is_array($ids) || count($ids) === 0) {
-      return back()->with('error', 'Tidak ada invoice yang dipilih.');
-    }
-    if ($this->isIsolatedTestDatabase()) {
-      return back()->with('error', 'Hapus pembayaran dinonaktifkan pada database payment_test.');
-    }
-
-    // Preflight before any destructive action: never partially delete a group.
-    $invoices = Invoice::whereIn('id', $ids)->get();
-    if ($invoices->count() !== count(array_unique($ids))) {
-      return back()->with('error', 'Salah satu invoice tidak ditemukan.');
-    }
-    foreach ($invoices as $invoice) {
-      if ($this->isGroupedReceipt($invoice)) {
-        return back()->with('error',
-          'Terdapat invoice gabungan dalam pilihan. Hapus massal dibatalkan.');
-      }
-    }
-
-    $deleted = 0;
-    foreach ($invoices as $invoice) {
-      $customer = Customer::find($invoice->customer_id);
-      $langganan = Langganan::find($invoice->langganan_id);
-      if (!$customer || !$langganan) {
-        return back()->with('error', 'Customer atau langganan tidak ditemukan.');
-      }
-      $mikro = new Mikromon();
-      $res = $mikro->updateMikrotik(
-        $langganan->id, $customer->cust_id, 0,
-        $langganan->username ? $langganan->username : null
-      );
-      $stat = explode(',', $res);
-      if ($stat[0] !== 'success') {
-        return back()->with('error', isset($stat[1]) ? $stat[1] : 'MikroTik gagal.');
-      }
-      $langganan->status = 0;
-      $langganan->save();
-      $invoice->delete();
-      $deleted++;
-    }
-
-    return back()->with('success', $deleted . ' invoice berhasil dihapus');
+    // The legacy batch path can partially delete records if a MikroTik
+    // operation fails mid-loop. A DB transaction cannot roll back router
+    // changes, so reject the entire request until reconciliation is designed.
+    return back()->with('error',
+      'Hapus massal dinonaktifkan untuk mencegah penghapusan sebagian transaksi. Gunakan koreksi manual yang diaudit.');
   }
 
 
