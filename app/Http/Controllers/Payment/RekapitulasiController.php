@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
 use App\Helpers\Helper;
 use App\Models\Customer;
+use App\Services\PaymentAnnualRecap;
 use Illuminate\Support\Facades\DB;
 use Excel;
 
@@ -29,10 +30,12 @@ class RekapitulasiController extends Controller
         ["link" => "/", "name" => __('locale.Home')], ["name" => "Payment Rekapitulasi"]
       ];
 
-      $customer = Customer::all();
-      $tahun = $request->tahun;
+      $request->validate(['tahun' => 'required|integer|between:2022,2050']);
+      $tahun = (int) $request->tahun;
+      $recap = (new PaymentAnnualRecap())->build($tahun);
+      return view('pages.payment.rekapitulasi.detail',
+        array_merge(compact('pageConfigs', 'breadcrumbs', 'tahun'), $recap));
 
-      return view('pages.payment.rekapitulasi.detail', compact('pageConfigs', 'breadcrumbs','customer','tahun'));
     }
 
     public function export($tahun)
