@@ -61,13 +61,13 @@ class HistoryPaymentController extends Controller
     // echo $request->petugas();return; 
     if ($request->petugas==-1) {
       // $invoice = Invoice::where('payment_date', '>=',$start_date)->where('payment_date', '<=',$finish_date)->get();
-      $invoice = DB::table('invoice')->select('invoice.id','invoice.customer_id','invoice.user_id','invoice.nomor','invoice.nama_layanan','customer.cust_id','customer.nama as nama_customer','customer.alias','invoice.harga','invoice.bayar','invoice.payment_date','users.name as user_name')
+      $invoice = DB::table('invoice')->select('invoice.id','invoice.customer_id','invoice.user_id','invoice.nomor','invoice.nama_layanan','customer.cust_id','customer.nama as nama_customer','customer.alias','invoice.harga','invoice.bayar','invoice.payment_date','invoice.received_at','invoice.billing_period','users.name as user_name')
                                      ->join('customer','customer.id','invoice.customer_id')
                                      ->join('users','users.id','invoice.user_id')
                                      ->where('payment_date', '>=',$start_date)->where('payment_date', '<=',$finish_date)->get();
     }else {
       // $invoice = Invoice::where('user_id', $request->petugas)->where('payment_date', '>=',$start_date)->where('payment_date', '<=',$finish_date)->get();
-      $invoice = DB::table('invoice')->select('invoice.id','invoice.customer_id','invoice.user_id','invoice.nomor','invoice.nama_layanan','customer.cust_id','customer.nama as nama_customer','customer.alias','invoice.harga','invoice.bayar','invoice.payment_date','users.name as user_name')
+      $invoice = DB::table('invoice')->select('invoice.id','invoice.customer_id','invoice.user_id','invoice.nomor','invoice.nama_layanan','customer.cust_id','customer.nama as nama_customer','customer.alias','invoice.harga','invoice.bayar','invoice.payment_date','invoice.received_at','invoice.billing_period','users.name as user_name')
                                      ->join('customer','customer.id','invoice.customer_id')
                                      ->join('users','users.id','invoice.user_id')
                                      ->where('user_id', $request->petugas)->where('payment_date', '>=',$start_date)->where('payment_date', '<=',$finish_date)->get();
