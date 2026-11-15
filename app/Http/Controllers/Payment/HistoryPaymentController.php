@@ -138,69 +138,124 @@ class HistoryPaymentController extends Controller
 
   public function update(Request $request,$id)
   {
-    $invoice = Invoice::find($id);
-    $invoice->bayar = $request->nominal_baru;
+    // Monetary edits must never accept negative, nonnumeric, or malformed input.
+    $data = $request->validate([
+      'nominal_baru' => 'required|integer|min:0',
+    ]);
+    $invoice = Invoice::findOrFail($id);
+    $invoice->bayar = (int) $data['nominal_baru'];
     $invoice->save();
-    return redirect(route('payment_history.show',$invoice->id))->with('success','Nominal pembayaran berhasil diubah!');
+    return redirect(route('payment_history.show',$invoice->id))
+      ->with('success','Nominal pembayaran berhasil diubah!');
+  }
+
+  /**
+   * A multi-line receipt must be reconciled as one operation. Old endpoints
+   * cannot safely delete a single line and change MikroTik subscription state.
+   */
+  private function isGroupedReceipt($invoice)
+  {
+    if (!$invoice->nomor) {
+      return false;
+    }
+    return Invoice::where('nomor', $invoice->nomor)
+      ->where('customer_id', $invoice->customer_id)
+      ->where('user_id', $invoice->user_id)
+      ->where('id', '<>', $invoice->id)
+      ->exists();
+  }
+
+  private function isIsolatedTestDatabase()
+  {
+    return app()->environment('local')
+      && DB::connection()->getDatabaseName() === 'payment_test';
   }
 
   public function delete(Request $request)
   {
-    $invoice = Invoice::find($request->id);
+    $invoice = Invoice::findOrFail($request->id);
+
+    if ($this->isGroupedReceipt($invoice)) {
+      return back()->with('error',
+        'Invoice gabungan tidak dapat dihapus per detail. Gunakan proses koreksi transaksi terkontrol.');
+    }
+
+    // Prevent live MikroTik writes when exercising history actions in testing.
+    if ($this->isIsolatedTestDatabase()) {
+      return back()->with('error',
+        'Hapus pembayaran dinonaktifkan pada database payment_test.');
+    }
 
     $customer = Customer::find($invoice->customer_id);
-    $langganan_id= $invoice->langganan_id;
-    $langganan = Langganan::find($langganan_id);
-    
-    if($langganan){
-      $mikro = New Mikromon();
-      $res = $mikro->updateMikrotik($langganan_id,$customer->cust_id,0,$langganan->username?$langganan->username:null);
-      $stat = explode(',',$res);
-			if($stat[0] == "success"){
-        $langganan->status = 0;
-        $langganan->save();
-        $invoice->delete();
-        return redirect(route('payment_history.index'))->with('success','Invoice has been deleted!');
+    $langganan = Langganan::find($invoice->langganan_id);
+    if (!$customer || !$langganan) {
+      return back()->with('error', 'Customer atau langganan tidak ditemukan.');
+    }
+
+    $mikro = new Mikromon();
+    $res = $mikro->updateMikrotik(
+      $langganan->id, $customer->cust_id, 0,
+      $langganan->username ? $langganan->username : null
+    );
+    $stat = explode(',', $res);
+    if ($stat[0] === 'success') {
+      $langganan->status = 0;
+      $langganan->save();
+      $invoice->delete();
+      return redirect(route('payment_history.index'))
+        ->with('success', 'Invoice has been deleted!');
+    }
+
+    return back()->with('error', 'Cannot delete Invoice!');
+  }
+
+  public function deletemultiple(Request $request)
+  {
+    $ids = $request->input('ids');
+    if (!is_array($ids) || count($ids) === 0) {
+      return back()->with('error', 'Tidak ada invoice yang dipilih.');
+    }
+    if ($this->isIsolatedTestDatabase()) {
+      return back()->with('error', 'Hapus pembayaran dinonaktifkan pada database payment_test.');
+    }
+
+    // Preflight before any destructive action: never partially delete a group.
+    $invoices = Invoice::whereIn('id', $ids)->get();
+    if ($invoices->count() !== count(array_unique($ids))) {
+      return back()->with('error', 'Salah satu invoice tidak ditemukan.');
+    }
+    foreach ($invoices as $invoice) {
+      if ($this->isGroupedReceipt($invoice)) {
+        return back()->with('error',
+          'Terdapat invoice gabungan dalam pilihan. Hapus massal dibatalkan.');
       }
     }
 
-    return redirect(route('payment_history.index'))->with('error','Cannot delete Invoice!');
-  }
-  
-  public function deletemultiple(Request $request)
-  {
-      $ids = $request->ids;
-
-      if (!$ids) {
-          return back()->with('error', 'Tidak ada invoice yang dipilih');
+    $deleted = 0;
+    foreach ($invoices as $invoice) {
+      $customer = Customer::find($invoice->customer_id);
+      $langganan = Langganan::find($invoice->langganan_id);
+      if (!$customer || !$langganan) {
+        return back()->with('error', 'Customer atau langganan tidak ditemukan.');
       }
-      foreach($ids as $id){
-        $invoice = Invoice::find($id);
-
-        $customer = Customer::find($invoice->customer_id);
-        $langganan_id= $invoice->langganan_id;
-        $langganan = Langganan::find($langganan_id);
-        
-        if($langganan){
-          $mikro = New Mikromon();
-          $res = $mikro->updateMikrotik($langganan_id,$customer->cust_id,0,$langganan->username?$langganan->username:null);
-          $stat = explode(',',$res);
-          if($stat[0] == "success"){
-            $langganan->status = 0;
-            $langganan->save();
-            $invoice->delete();
-            
-          }else{
-            return redirect(route('payment_history.index'))->with('error',$stat[1]);
-          }
-        }
+      $mikro = new Mikromon();
+      $res = $mikro->updateMikrotik(
+        $langganan->id, $customer->cust_id, 0,
+        $langganan->username ? $langganan->username : null
+      );
+      $stat = explode(',', $res);
+      if ($stat[0] !== 'success') {
+        return back()->with('error', isset($stat[1]) ? $stat[1] : 'MikroTik gagal.');
       }
-      
-      // Invoice::whereIn('id', $ids)->delete();
+      $langganan->status = 0;
+      $langganan->save();
+      $invoice->delete();
+      $deleted++;
+    }
 
-      return back()->with('success', count($ids) . ' invoice berhasil dihapus');
+    return back()->with('success', $deleted . ' invoice berhasil dihapus');
   }
-  
+
 
   public function export()
   {
