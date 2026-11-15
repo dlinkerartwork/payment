@@ -62,7 +62,8 @@
                     <th>Layanan</th>
                     <th>Total Tagihan</th>
                     <th>Total Bayar</th>
-                    <th>Tanggal Bayar</th>
+                    <th>Tanggal Diterima</th>
+                    <th>Periode Tagihan</th>
                     <th>Petugas</th>
                     <th>#</th>
                   </tr>
@@ -86,7 +87,8 @@
                       <td>{{$layananReceipt}} @if($receiptItems->count() > 1) ({{$receiptItems->count()}} detail) @endif</td>
                       <td>{{number_format($hargaReceipt,0,".",",")}}</td>
                       <td>{{number_format($bayarReceipt,0,".",",")}}</td>
-                      <td>{{$data->payment_date}}</td>
+                      <td>{{$receiptItems->pluck('received_at')->filter()->sort()->first() ?: 'Tidak tercatat (historis)'}}</td>
+                      <td>{{$receiptItems->map(function ($item) { return \Carbon\Carbon::parse($item->billing_period ?: $item->payment_date)->format('m/Y'); })->unique()->implode(', ')}}</td>
                       <td>{{$data->user ? $data->user->name : '-'}}</td>
                       <td>
                         @can('Payment History Update')
@@ -104,6 +106,7 @@
                   <tr>
                     <th colspan="5">Total</th>
                     <th>{{number_format($total_semua,0,".",",")}}</th>
+                    <th></th>
                     <th></th>
                     <th></th>
                     <th></th>
