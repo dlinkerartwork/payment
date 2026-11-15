@@ -99,7 +99,8 @@
                               <th>Layanan</th>
                               <th>Harga</th>
                               <th>Bayar</th>
-                              <th>Periode / Tanggal Pembayaran</th>
+                              <th>Periode Tagihan</th>
+                              <th>Tanggal Diterima</th>
                               <th>Aksi Detail</th>
                             </tr>
                           </thead>
@@ -109,7 +110,8 @@
                                 <td>{{$item->nama_layanan}}</td>
                                 <td>Rp {{number_format($item->harga,0,".",",")}}</td>
                                 <td>Rp {{number_format($item->bayar,0,".",",")}}</td>
-                                <td>{{$item->payment_date}}</td>
+                                <td>{{\Carbon\Carbon::parse($item->billing_period ?: $item->payment_date)->format('m/Y')}}</td>
+                                <td>{{$item->received_at ?: 'Tidak tercatat (historis)'}}</td>
                                 <td>
                                   @can('Payment History Update')
                                     <a href="{{route('payment_history.edit',$item->id)}}">Edit nominal</a>
@@ -123,6 +125,7 @@
                               <th>Total</th>
                               <th>Rp {{number_format($totalHarga,0,".",",")}}</th>
                               <th>Rp {{number_format($totalBayar,0,".",",")}}</th>
+                              <th></th>
                               <th></th>
                               <th></th>
                             </tr>
