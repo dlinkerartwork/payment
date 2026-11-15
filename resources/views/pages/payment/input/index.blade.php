@@ -257,6 +257,7 @@
 
       let valid = true;
       let dates = $('#prepaidForm input[name="tanggal[]"]');
+      let amounts = $('#prepaidForm input[name="nominal[]"]');
       $('.error-tanggal').text('');
 
       if (!dates.length) {
@@ -269,8 +270,12 @@
           valid = false;
         }
       });
-      if (!valid) {
-        $('.error-tanggal').text('Seluruh tanggal harus diisi dengan format yyyy-mm-dd.');
+      amounts.each(function() {
+        const number = Number($(this).val());
+        if (!Number.isSafeInteger(number) || number <= 0) valid = false;
+      });
+      if (!valid || dates.length !== amounts.length) {
+        $('.error-tanggal').text('Periksa semua tanggal dan nominal. Tanggal harus yyyy-mm-dd, nominal harus bilangan bulat positif.');
         return;
       }
       $('#prepaidPay').prop('disabled', true);
@@ -818,116 +823,94 @@ function pay(e){
     }
 }
 
- $('#prepaid').on('click', function(){
-    $('#prepaidBln').val(1);
-    let container = $('#tgl');
-    container.empty();
-    $('#prepaidDiv').show();
-    $('#list_layanan').hide();
-    $('#lunas').hide();
-    $('#prepaid').hide();
-    response.layanan.forEach((layanan)=>{
-              container.append(`
-                  <div class="toremove justify-content-start" style="display: flex; border: 1px solid grey; padding: 10px;">
-                      <div class="col l12 m12 s12" style="border-right: 1px solid lightgray;">
-                        <label class="col l6 m6 s12">`+ layanan.nama_layanan +`</label>
-                        <input type="hidden" name="lgn_id[]" value="`+ (parseInt(layanan.lgn_id)) +`">
-                        <input type="hidden" name="layanan_id[]" value="`+ (parseInt(layanan.layanan_id)) +`">
-                        <input type="hidden" name="nama_layanan[]" value="`+ layanan.nama_layanan +`">
-                        <input type="hidden" name="harga[]" value="`+ (parseFloat(layanan.harga) + parseFloat(layanan.nominal_pajak)) +`" required>
-                        <div class="infd col l3 m3 s12">
-                          <input type="number" name="nominal[]" class="form-control" placeholder="Nominal" value="" required>
-                        </div>
-                        <div class="infd col l3 m3 s12"> <input placeholder="Tanggal Bayar" type="text" name="tanggal[]" class="datepicker" required></div>
-                      </div>
-                      <span class="d-flex btn-remove-date align-items-center" style="display:flex;padding: 0 10px;flex: 1;justify-content: space-around;"><i class="fa fa-trash"></i></span>
-                  </div>
-                  
-              `);
-            });
-
-       
-            $('.datepicker').datepicker({
-              format : 'yyyy-mm-dd',
-            });
-           
-    hitungTotal();
-    const targetElement = document.getElementById('main');
-    targetElement.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
-  $('.prepaidClose').on('click', function(){
-    $('#prepaidDiv').hide();
-    $('#list_layanan').show();
-    $('#lunas').show();
-    $('#prepaid').show();
- });
- $('#prepaidBln').on('keyup', function(){
-    hitungTotal();
- });
- $('#prepaidBln').on('change', function(){
-    hitungTotal();
- });
- 
- function hitungTotal(){
-    let total = 0;
-    response.layanan.forEach((layanan)=>{ 
-      total += (parseFloat(layanan.harga) + parseFloat(layanan.nominal_pajak));
-    });
-    
-    $('#prepaidTotal').html('Total: Rp. '+(total * parseFloat($('#prepaidBln').val())).toLocaleString("id-ID"));
+ // Multi-month prepaid: one invoice detail per subscription and billing month.
+ // Each month starts on the 1st of a successive future month.
+ function prepaidMonthStart(offset) {
+   const now = new Date();
+   const day = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+   return day.getFullYear() + '-' +
+     String(day.getMonth() + 1).padStart(2, '0') + '-01';
  }
 
- $('#prepaidBln').on('input', function () {
-    let jumlah = parseInt($(this).val()) || 0;
-    let container = $('#tgl');
-    let curval = $(this).val();
-    var lastval = $('#prepaidBln').attr('data-lastval');
-    container.empty(); // reset input setiap berubah jumlah
-    $('#prepaidDiv').height('fit-content');
-    $('.modal').css('max-height', 'fit-content');
-    for (let i = 1; i <= jumlah; i++) {
-      response.layanan.forEach((layanan)=>{
-        container.append(`
-            <div class="toremove justify-content-start" style="display: flex; border: 1px solid grey; padding: 10px;">
-                      <div class="col l12 m12 s12" style="border-right: 1px solid lightgray;">
-                        <label class="col l6 m6 s12">`+ layanan.nama_layanan +`</label>
-                        <input type="hidden" name="lgn_id[]" value="`+ (parseInt(layanan.lgn_id)) +`">
-                        <input type="hidden" name="layanan_id[]" value="`+ (parseInt(layanan.layanan_id)) +`">
-                        <input type="hidden" name="nama_layanan[]" value="`+ layanan.nama_layanan +`">
-                        <input type="hidden" name="harga[]" value="`+ (parseFloat(layanan.harga) + parseFloat(layanan.nominal_pajak)) +`" required>
-                        <div class="infd col l3 m3 s12">
-                          <input type="number" name="nominal[]" class="form-control" placeholder="Nominal" value="" required>
-                        </div>
-                        <div class="infd col l3 m3 s12"> <input placeholder="Tanggal Bayar" type="text" name="tanggal[]" class="datepicker" required></div>
-                      </div>
-                      <span class="d-flex btn-remove-date align-items-center" style="display:flex;padding: 0 10px;flex: 1;justify-content: space-around;"><i class="fa fa-trash"></i></span>
-                  </div>
-        `);
-        
-        let trmvH=document.getElementsByClassName('toremove')[0].offsetHeight;
-        let curH = document.getElementById('prepaidDiv').offsetHeight;
-        if(curval>lastval && curH>560){
-          // $('#prepaidDiv').height(curH+trmvH);
-        } 
-      });
-    }
-    $('.datepicker').datepicker({
-      format : 'yyyy-mm-dd',
-    });
-    $(this).attr("data-lastval", curval);
-});
+ function updatePrepaidTotal() {
+   let total = 0;
+   $('#tgl input[name="nominal[]"]').each(function() {
+     const amount = Number($(this).val());
+     if (Number.isFinite(amount) && amount > 0) total += amount;
+   });
+   $('#prepaidTotal').text('Total: Rp. ' + total.toLocaleString('id-ID'));
+ }
 
- $("#tgl").on('click', '.btn-remove-date', function () {
-        $(this).closest('.toremove').remove();
-        updateJumlah();
-        hitungTotal();
-    });
+ function buildPrepaidRows() {
+   const months = Number($('#prepaidBln').val());
+   const container = $('#tgl');
+   container.empty();
+   $('.error-tanggal').text('');
 
-    // Update input jumlah setelah hapus manual
-    function updateJumlah() {
-        let count = $("#tgl .input-group").length;
-        $("#prepaidBln").val(count);
-    }
+   if (!Number.isInteger(months) || months < 1 || months > 24) {
+     $('.error-tanggal').text('Jumlah bulan harus antara 1 dan 24.');
+     $('#prepaidTotal').text('');
+     return;
+   }
+
+   for (let month = 1; month <= months; month++) {
+     const date = prepaidMonthStart(month);
+     response.layanan.forEach(function(layanan) {
+       const charge = Number(layanan.harga) + Number(layanan.nominal_pajak);
+       const row = $('<div class="toremove" style="display:flex;gap:12px;align-items:center;border:1px solid #ddd;padding:10px;flex-wrap:wrap;margin-bottom:4px;"></div>');
+       const name = $('<div style="flex:2;min-width:160px;"></div>');
+       name.append($('<strong></strong>').text(layanan.nama_layanan));
+       name.append($('<div class="grey-text"></div>').text('Periode ' + date.slice(0, 7)));
+       row.append(name);
+
+       const fields = [
+         ['lgn_id[]', layanan.lgn_id],
+         ['layanan_id[]', layanan.layanan_id],
+         ['nama_layanan[]', layanan.nama_layanan],
+         ['harga[]', charge]
+       ];
+       fields.forEach(function(field) {
+         row.append($('<input type="hidden">').attr('name', field[0]).val(field[1]));
+       });
+
+       const amount = $('<input type="number" min="1" step="1" required name="nominal[]" aria-label="Nominal prepaid" style="flex:1;min-width:110px;">')
+         .val(charge);
+       const period = $('<input type="date" required name="tanggal[]" aria-label="Bulan tagihan" style="flex:1;min-width:150px;">')
+         .val(date);
+       row.append(amount, period);
+       const remove = $('<button type="button" class="btn-flat red-text btn-remove-date" title="Hapus detail"><i class="material-icons">delete</i></button>');
+       row.append(remove);
+       container.append(row);
+     });
+   }
+   updatePrepaidTotal();
+ }
+
+ $('#prepaid').on('click', function() {
+   $('#prepaidBln').val(1);
+   $('#prepaidDiv').show();
+   $('#list_layanan').hide();
+   $('#lunas').hide();
+   $('#prepaid').hide();
+   buildPrepaidRows();
+   const target = document.getElementById('main');
+   if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+ });
+
+ $('.prepaidClose').on('click', function() {
+   $('#prepaidDiv').hide();
+   $('#list_layanan').show();
+   $('#lunas').show();
+   $('#prepaid').show();
+ });
+
+ $('#prepaidBln').on('input change', buildPrepaidRows);
+ $('#tgl').on('input change', 'input[name="nominal[]"]', updatePrepaidTotal);
+ $('#tgl').on('click', '.btn-remove-date', function() {
+   $(this).closest('.toremove').remove();
+   updatePrepaidTotal();
+ });
+
 
     $(document).ready(function(){
       $('.datepicker').datepicker({
