@@ -88,206 +88,79 @@ class GeneralController extends BaseController
 
 	public function print_invoice(Request $request)
 	{
-		if (!$request->id) {
-			return $this->responseSuccess([]);
+		$request->validate(['id' => 'required|integer|min:1']);
+		$invoice = Invoice::with(['customer', 'user'])->findOrFail($request->id);
+		$invoiceItems = $invoice->nomor
+			? Invoice::where('nomor', $invoice->nomor)
+				->where('customer_id', $invoice->customer_id)
+				->where('user_id', $invoice->user_id)
+				->orderBy('id')->get()
+			: collect([$invoice]);
+
+		// Explicitly block physical printer writes from the isolated test DB.
+		if (app()->environment('local')
+			&& DB::connection()->getDatabaseName() === 'payment_test') {
+			return response()->json([
+				'message' => 'Cetak fisik dinonaktifkan pada database payment_test. Rincian invoice dapat dilihat di History.',
+			], 409);
 		}
-		if(isset($request->total))
-		{
-			// Print setelah input pembayaran sukses
-			$total=intval($request->total);
-			$bayar=intval($request->bayar);
-			$sudah=intval($request->sudah);
-			$tgl_bayar=$request->tgl_bayar;
-			$nama = $request->nama;
-			$nomor = $request->nomor;
-			$cust_id = $request->cust_id; 
-			$subtotal = $total-$sudah;
-			$selisih = $total-$sudah-$bayar;
-			
-			$connector = new NetworkPrintConnector(Setting::where('key', 'ip_printer')->first()->value, 9100);
-			$printer = new Printer($connector);
-		
-			/* Information for the receipt */
-			$items = array(
-				new item("Tanggal Bayar: ".$tgl_bayar, ""),
-				new item($request->cust_id." - ".$request->nama, ""),
-				new item("Tagihan Internet", "Rp ".number_format($total,0,".",",")),
-			);
-			if($sudah>0)
-			{
-				new item("Sudah Bayar Rp. ".number_format(abs($sudah),0,".",","));
-			} 
-			$subtotal = new item('Subtotal', "Rp ".number_format($subtotal,0,".",","));
-			$total = new item('Total', "Rp ".number_format($total,0,".",","));
-			$bayar = new item('Bayar', "Rp ".number_format($bayar,0,".",","));
-			if($selisih>0)
-			{	
-				$selisih = new item("Kurang Bayar Rp. ".number_format(abs($selisih),0,".",","));
+
+		$setting = Setting::where('key', 'ip_printer')->first();
+		if (!$setting || !$setting->value) {
+			return response()->json(['message' => 'Alamat printer belum dikonfigurasi.'], 422);
+		}
+		$connector = new NetworkPrintConnector($setting->value, 9100);
+		$printer = new Printer($connector);
+
+		try {
+			$logoPath = public_path('images/icon/logo.png');
+			$printer->setJustification(Printer::JUSTIFY_CENTER);
+			if (is_file($logoPath)) {
+				$logo = EscposImage::load($logoPath, false);
+				$printer->bitImage($logo);
+				$printer->feed();
 			}
-			else if($selisih<0){
-				$selisih = new item("Lebih Bayar Rp. ".number_format(abs($selisih),0,".",","));
-			}
-			
-			/* Start the printer */
-			$logo = EscposImage::load(public_path()."/images/icon/logo.png", false);
-			$printer = new Printer($connector);
+			$printer->selectPrintMode(Printer::MODE_DOUBLE_WIDTH);
+			$printer->text("Pembayaran Internet\n");
+			$printer->selectPrintMode();
+			$printer->text("================================\n");
+			$printer->text('Invoice: ' . ($invoice->nomor ?: $invoice->id) . "\n");
+			$printer->text('Petugas: ' . ($invoice->user ? $invoice->user->name : '-') . "\n");
+			$printer->text("================================\n");
+			$printer->setJustification(Printer::JUSTIFY_LEFT);
+			$printer->text('Customer: ' . ($invoice->customer ? $invoice->customer->cust_id : '-') . "\n");
+			$printer->text(($invoice->customer ? $invoice->customer->nama : '-') . "\n");
+			$printer->text("Rincian Layanan\n");
+			$printer->text("--------------------------------\n");
 
-			/* Print top logo */
-			$printer -> setJustification(Printer::JUSTIFY_CENTER);
-			$printer -> bitImage($logo);
-			$printer -> feed();
-
-			/* Name of shop */
-			$printer -> selectPrintMode(Printer::MODE_DOUBLE_WIDTH);
-			$printer -> text("Pembayaran Internet\n");
-			$printer -> selectPrintMode();
-			$printer -> feed();
-			$printer -> text("================================================\n");
-			$printer -> text(new title(" ", $nomor."/".Auth::user()->name));
-			$printer -> text("================================================\n");
-
-
-
-			/* Title of receipt */
-			$printer -> setEmphasis(true);
-			$printer -> text("Nota Pembayaran\n");
-			$printer -> setEmphasis(false);
-
-			/* Items */
-			$printer -> feed();
-			$printer -> setJustification(Printer::JUSTIFY_LEFT);
-			$printer -> setEmphasis(true);
-			$printer -> setEmphasis(false);
-			foreach ($items as $item) {
-				$printer -> text($item);
-			}
-			$printer -> setEmphasis(true);
-			$printer -> text($subtotal);
-			$printer -> setEmphasis(false);
-			$printer -> text("------------------------------------------------\n");
-			$printer -> feed();
-
-			/* Tax and total */
-			$printer -> setEmphasis(true);
-			$printer -> text($total);
-			$printer -> setEmphasis(false);
-			$printer -> selectPrintMode();
-			$printer -> text($bayar);
-
-			$printer -> text($selisih);
-
-
-			/* Footer */
-			$printer -> feed(2);
-			$printer -> setJustification(Printer::JUSTIFY_CENTER);
-			// $printer -> text("Invoice dan faktur pajak menyusul\n");
-			$printer -> text("Terima kasih\n");
-            $printer -> text("Harga sudah termasuk PPN\n");
-			$printer -> feed();
-			$printer -> text("Saran, kritik, keluhan dimohon WA ke\n");
-			$printer -> text("08135967525\n");
-			$printer -> feed();
-
-			/* Cut the receipt and open the cash drawer */
-			$printer -> cut();
-			$printer -> pulse();
-
-			$printer -> close();
-		}else
-		{
-			// Print dari History Pembayaran
-			$invoice = Invoice::with(['customer', 'user'])->find($request->id);
-			if (!$invoice) {
-				return $this->responseError("Invoice not found!",404);
-			}
-			$invoiceItems = $invoice->nomor
-				? Invoice::where('nomor', $invoice->nomor)
-					->where('customer_id', $invoice->customer_id)
-					->where('user_id', $invoice->user_id)
-					->orderBy('id')->get()
-				: collect([$invoice]);
-			$amountDue = $invoiceItems->sum('harga');
-			$amountPaid = $invoiceItems->sum('bayar');
-			$connector = new NetworkPrintConnector(Setting::where('key', 'ip_printer')->first()->value, 9100);
-			$printer = new Printer($connector);
-			/* Print all services with the same receipt number once. */
-			$items = array(
-				new item($invoice->customer->cust_id." - ".$invoice->customer->nama, ""),
-				new item("Tanggal Bayar: ".$invoice->payment_date, ""),
-			);
 			foreach ($invoiceItems as $line) {
-				$items[] = new item($line->nama_layanan, "Rp ".number_format($line->bayar,0,".",","));
+				$period = $line->billing_period ?: $line->payment_date;
+				$printer->text($line->nama_layanan . "\n");
+				$printer->text('Periode: ' . substr((string) $period, 0, 7) . "\n");
+				$printer->text(new item('Tagihan', 'Rp ' . number_format($line->harga, 0, '.', ',')));
+				$printer->text(new item('Bayar', 'Rp ' . number_format($line->bayar, 0, '.', ',')));
 			}
-			$subtotal = new item('Total Tagihan', "Rp ".number_format($amountDue,0,".",","));
-			$total = new item('Total', "Rp ".number_format($amountDue,0,".",","));
-			$bayar = new item('Bayar', "Rp ".number_format($amountPaid,0,".",","));
 
-			/* Start the printer */
-			$logo = EscposImage::load(public_path()."/images/icon/logo.png", false);
-			$printer = new Printer($connector);
-
-			/* Print top logo */
-			$printer -> setJustification(Printer::JUSTIFY_CENTER);
-			$printer -> bitImage($logo);
-				$printer -> feed();
-
-			/* Name of shop */
-			$printer -> selectPrintMode(Printer::MODE_DOUBLE_WIDTH);
-			$printer -> text("Pembayaran Internet\n");
-			$printer -> selectPrintMode();
-			$printer -> feed();
-			$printer -> text("================================================\n");
-			$printer -> text(new title(Carbon::now()->format('Y-m-d H:i:s'), $invoice->nomor."/".Auth::user()->name));
-			$printer -> text("================================================\n");
-
-
-
-			/* Title of receipt */
-			$printer -> setEmphasis(true);
-			$printer -> text("Nota Pembayaran\n");
-			$printer -> setEmphasis(false);
-
-			/* Items */
-			$printer -> feed();
-			$printer -> setJustification(Printer::JUSTIFY_LEFT);
-			$printer -> setEmphasis(true);
-			$printer -> setEmphasis(false);
-			foreach ($items as $item) {
-				$printer -> text($item);
-			}
-			$printer -> setEmphasis(true);
-			$printer -> text($subtotal);
-			$printer -> setEmphasis(false);
-			$printer -> text("------------------------------------------------\n");
-			$printer -> feed();
-
-			/* Tax and total */
-			$printer -> setEmphasis(true);
-			$printer -> text($total);
-			$printer -> setEmphasis(false);
-			$printer -> selectPrintMode();
-			$printer -> text($bayar);
-			// $printer -> text($kembali);
-
-
-			/* Footer */
-			$printer -> feed(2);
-			$printer -> setJustification(Printer::JUSTIFY_CENTER);
-			// $printer -> text("Invoice dan faktur pajak menyusul\n");
-			$printer -> text("Terima kasih\n");
-            $printer -> text("Harga sudah termasuk PPN\n");
-			$printer -> feed();
-			$printer -> text("Saran, kritik, keluhan dimohon WA ke\n");
-			$printer -> text("08135967525\n");
-			$printer -> feed();
-			
-			/* Cut the receipt and open the cash drawer */
-			$printer -> cut();
-			$printer -> pulse();
-
-			$printer -> close();
+			$totalDue = $invoiceItems->sum('harga');
+			$totalPaid = $invoiceItems->sum('bayar');
+			$printer->text("--------------------------------\n");
+			$printer->setEmphasis(true);
+			$printer->text(new item('Total Tagihan', 'Rp ' . number_format($totalDue, 0, '.', ',')));
+			$printer->text(new item('Total Bayar', 'Rp ' . number_format($totalPaid, 0, '.', ',')));
+			$printer->setEmphasis(false);
+			// This is the balance of this receipt's service rows, not a
+			// lifetime outstanding balance after other installment receipts.
+			$printer->text(new item('Selisih Nota', 'Rp ' . number_format($totalDue - $totalPaid, 0, '.', ',')));
+			$printer->feed(2);
+			$printer->setJustification(Printer::JUSTIFY_CENTER);
+			$printer->text("Terima kasih\n");
+			$printer->text("Harga sudah termasuk PPN\n");
+			$printer->feed();
+			$printer->cut();
+			$printer->pulse();
+		} finally {
+			$printer->close();
 		}
-	/* A wrapper to do organise item names & prices into columns */
 		return $this->responseSuccess([]);
 	}
 
