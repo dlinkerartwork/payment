@@ -314,6 +314,7 @@ $('#customer').on('change', function() {
           // console.log('error');
           // console.log(data.data);
           response = data.data
+          $('#lgn-title').attr('title', 'Periode tagihan: ' + (response.billing_period || '-'));
           
           $('#no_identitas').val(response.no_identitas);
           $('#nama').val(response.nama);
@@ -693,41 +694,35 @@ $('#formValidate, #prepaidForm').on('submit', function (event) {
 });
 
 $('#lunas').on('click', function() {
+  if ($('#formValidate').data('submitting')) return;
 
-  var btn_pay= document.getElementsByClassName('tambah');
-  var sudah_bayar= document.getElementsByClassName('sudah_bayar');
-  var id_lgn=[];
-  var id_lyn=[];
-  var nama_lyn=[];
-  var harga_lgn=[];
-  var bayar_lgn=[];
-  for(var x=0; x<btn_pay.length;x++){
-    // console.log(sudah_bayar[x].value);
-    var sb=sudah_bayar[x].value.split(' ');
-    if(sb.length>1){
-      var lgn_id=parseInt(btn_pay[x].getAttribute('data-langganan_id'));
-      var lyn_id=parseInt(btn_pay[x].getAttribute('data-layanan_id'));
-      var lyn_nama=btn_pay[x].getAttribute('data-nama_layanan');
-      var lgn_harga=parseInt(btn_pay[x].getAttribute('data-harga'));
-      var lgn_bayar=lgn_harga-sb[1];
-      id_lgn.push(lgn_id);
-      id_lyn.push(lyn_id);
-      nama_lyn.push(lyn_nama);
-      harga_lgn.push(lgn_harga);
-      bayar_lgn.push(lgn_bayar);
-    }
-    $('#customer_id').val( $('#customer :selected').val());
-    $('#langganan_id').val(id_lgn);
-    $('#layanan_id').val(id_lyn);
-    $('#nama_layanan').val(nama_lyn);
-    $('#harga').val(harga_lgn);
-    $('#bayar').val(bayar_lgn);
+  var ids = [], services = [], names = [], prices = [], amounts = [];
+  $('#dlist > li').each(function() {
+    var button = $(this).find('.tambah');
+    var charge = Number(button.attr('data-harga'));
+    var previous = Number(button.attr('data-sudah-bayar'));
+    var remaining = charge - previous;
+    if (!Number.isSafeInteger(remaining) || remaining <= 0) return;
+
+    ids.push(button.attr('data-langganan_id'));
+    services.push(button.attr('data-layanan_id'));
+    names.push(button.attr('data-nama_layanan'));
+    prices.push(charge);
+    amounts.push(remaining);
+  });
+
+  if (ids.length === 0) {
+    M.toast({ html: 'Tidak ada sisa tagihan pada periode ini.' });
+    return;
   }
-  
+
+  $('#customer_id').val($('#customer').val());
+  $('#langganan_id').val(ids.join(','));
+  $('#layanan_id').val(services.join(','));
+  $('#nama_layanan').val(names.join(','));
+  $('#harga').val(prices.join(','));
+  $('#bayar').val(amounts.join(','));
   $('#formValidate').submit();
-      $("#tambah-button").prop('disabled', true);
-      $("#tambah-button").html('Please wait...');
-  
 });
 
 function pay(e){
