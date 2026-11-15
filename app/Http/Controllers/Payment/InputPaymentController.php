@@ -311,49 +311,93 @@ $text .= '
 		$lgg_id=array();
 		$invoices=[];
 		$sudah_bayar=0;
-		foreach($tanggal as $tg){
-			$year = Carbon::parse($tg)->year;
-			$month = Carbon::parse($tg)->month;
-			$check = Langganan::where('customer_id', $request->customer)
-				->select([
-					'langganan.*', DB::raw('(select nama from layanan where layanan.id = langganan.layanan_id) as nama_layanan'),
-				])
-				 
-				->selectSub(function($q) use ($year, $month) {
-					$q->from('invoice')
-					->selectRaw('payment_date')
-					->whereColumn('invoice.langganan_id', 'langganan.id')
-					->whereYear('payment_date', $year)
-					->whereMonth('payment_date', $month);
-				}, 'payment_date')
-				->selectSub(function($q) use ($year, $month) {
-					$q->from('invoice')
-					->selectRaw('COALESCE(SUM(bayar),0)')
-					->whereColumn('invoice.langganan_id', 'langganan.id')
-					->whereYear('payment_date', $year)
-					->whereMonth('payment_date', $month);
-				}, 'total_bayar')
-				->selectSub(function($q) use ($year, $month) {
-					$q->from('invoice')
-					->selectRaw('CASE WHEN COALESCE(SUM(bayar),0) >= langganan.harga THEN "LUNAS" ELSE "BELUM" END')
-					
-					->whereColumn('invoice.langganan_id', 'langganan.id')
-					->whereYear('payment_date', $year)
-					->whereMonth('payment_date', $month);
-				}, 'status_lunas')
-				->get(); 
-				 
-				$lunas="";
-				foreach($check as $ch){ 
-					if($ch->status_lunas == "LUNAS")
-					$lunas.=$ch->nama_layanan.' bulan '. Carbon::parse($ch->payment_date)->format('F').'';
-				}
-				if($lunas !=="")
-					return redirect()->back()->with('msg','Tagihan untuk layanan '.$lunas.'sudah lunas.');
-				 
-				 
-			
-		}
+        // Validate allocations before creating the receipt number. Every
+        // subscription must belong to the selected customer and amounts must
+        // not exceed the remaining charge for that billing month.
+        $request->validate([
+            'customer' => 'required|integer|exists:customer,id',
+            'tanggal' => 'required|array|min:1',
+            'tanggal.*' => 'required|date_format:Y-m-d',
+            'lgn_id' => 'required|array|min:1',
+            'lgn_id.*' => 'required|integer',
+            'nominal' => 'required|array|min:1',
+            'nominal.*' => 'required|integer|min:1',
+        ]);
+
+        $lineCount = count($tanggal);
+        if (!is_array($nominal) || !is_array($langganan_id)
+            || !is_array($layanan_id) || !is_array($nama_layanan)
+            || !is_array($harga) || $lineCount !== count($nominal)
+            || $lineCount !== count($langganan_id)
+            || $lineCount !== count($layanan_id)
+            || $lineCount !== count($nama_layanan)
+            || $lineCount !== count($harga)) {
+            throw \\Illuminate\\Validation\\ValidationException::withMessages([
+                'tanggal' => 'Jumlah detail prepaid tidak sesuai. Muat ulang formulir.',
+            ]);
+        }
+
+        $subscriptions = Langganan::where('customer_id', $customer->id)
+            ->whereIn('id', $langganan_id)->get()->keyBy('id');
+        $periodAmounts = [];
+        $periodLimits = [];
+
+        for ($j = 0; $j < $lineCount; $j++) {
+            $subscription = $subscriptions->get($langganan_id[$j]);
+            if (!$subscription) {
+                throw \\Illuminate\\Validation\\ValidationException::withMessages([
+                    'lgn_id' => 'Langganan bukan milik customer ini.',
+                ]);
+            }
+
+            $charge = (int) $subscription->harga + (int) $subscription->harga_pajak;
+            $paid = (int) $nominal[$j];
+            $period = Carbon::createFromFormat('Y-m-d', $tanggal[$j])->startOfMonth();
+            $key = $subscription->id . ':' . $period->format('Y-m');
+            if ($charge <= 0 || $paid <= 0 || (int) $layanan_id[$j] !== (int) $subscription->layanan_id) {
+                throw \\Illuminate\\Validation\\ValidationException::withMessages([
+                    'nominal' => 'Data layanan atau nominal prepaid tidak valid.',
+                ]);
+            }
+
+            // Do not trust tariff and service metadata from hidden inputs.
+            $harga[$j] = $charge;
+            $service = Layanan::find($subscription->layanan_id);
+            $nama_layanan[$j] = $service ? $service->nama : $nama_layanan[$j];
+
+            if (!isset($periodAmounts[$key])) {
+                $periodAmounts[$key] = 0;
+                $periodLimits[$key] = $charge;
+            }
+            $periodAmounts[$key] += $paid;
+            if ($periodAmounts[$key] > $periodLimits[$key]) {
+                throw \\Illuminate\\Validation\\ValidationException::withMessages([
+                    'nominal' => 'Total prepaid melebihi tagihan untuk periode ' . $period->format('Y-m') . '.',
+                ]);
+            }
+        }
+
+        // Lock each subscription while reading existing installments to
+        // prevent concurrent submissions from overpaying the same period.
+        $lockedSubscriptions = Langganan::where('customer_id', $customer->id)
+            ->whereIn('id', $langganan_id)->orderBy('id')->lockForUpdate()->get();
+        foreach ($periodAmounts as $key => $amount) {
+            list($subscriptionId, $periodKey) = explode(':', $key);
+            $periodStart = Carbon::createFromFormat('Y-m-d', $periodKey . '-01')->startOfDay();
+            $periodEnd = $periodStart->copy()->addMonth();
+            $alreadyPaid = DB::table('invoice')
+                ->where('langganan_id', (int) $subscriptionId)
+                ->where('payment_date', '>=', $periodStart)
+                ->where('payment_date', '<', $periodEnd)
+                ->sum('bayar');
+
+            if ($alreadyPaid + $amount > $periodLimits[$key]) {
+                throw \\Illuminate\\Validation\\ValidationException::withMessages([
+                    'nominal' => 'Tagihan ' . $periodKey . ' sudah lunas atau sisa tagihannya lebih kecil dari nominal input.',
+                ]);
+            }
+        }
+
 		$invoiceNumber = Helper::setNomorInvoice();
 		for($j=0;$j<count($langganan_id);$j++){
 			 
