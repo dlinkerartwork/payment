@@ -47,7 +47,7 @@
 
             @php
 
-            if ($jumlah >= $data->harga+$data->harga_pajak) {
+            if ($jumlah > 0 && $jumlah >= $data->harga+$data->harga_pajak) {
               $data_operasional[$i] += 2000;
             }
 
