@@ -43,6 +43,7 @@
               <div class="right-align">
                 @can ('Payment Rekapitulasi')
                   <a class="mb-6 btn waves-effect waves-light teal darken-2" href="{{route('payment_rekapitulasi.export',$tahun)}}" >Export XLSX</a>
+                  <a class="mb-6 btn waves-effect waves-light blue darken-2" href="{{route('payment_rekapitulasi.cash_receipts',$tahun)}}">Penerimaan Kas</a>
                   <a class="mb-6 btn waves-effect waves-light purple lightrn-1" href="{{route('payment_rekapitulasi.index')}}">Pilih Tahun</a>
                 @endcan
               </div>
