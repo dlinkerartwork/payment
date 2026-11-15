@@ -90,6 +90,17 @@
           <div class="row">
             <div class="col s12">
               <h4 class="card-title">Payment Input</h4>
+              @if ($errors->any())
+                <div class="card-panel red lighten-5 red-text text-darken-3" role="alert">
+                  <strong>Pembayaran tidak tersimpan:</strong>
+                  <ul>
+                    @foreach ($errors->all() as $error)
+                      <li>{{$error}}</li>
+                    @endforeach
+                  </ul>
+                </div>
+              @endif
+
             </div>
 
           </div>
@@ -114,7 +125,8 @@
                       <div id="prepaidDiv" class="mb-5">
                         <div >
                            
-                          <h4 class="modal-title">Bayar Bulan Depan</h4>
+                          <h4 class="modal-title">Bayar Beberapa Bulan ke Depan</h4>
+                          <p>Periode dimulai bulan depan. Pilih 3 untuk membayar 3 bulan sekaligus (setiap layanan dan bulan akan memiliki detail tagihan sendiri).</p>
                         </div>
                         <form id="prepaidForm" action="{{route('payment_input.prepaid')}}" method="POST">
                           @csrf
@@ -124,7 +136,7 @@
                           <h6 class="col s6 m6 l6">Berapa bulan?</h6>
                           <div class="col s6 m6 l6">
                               <input type="hidden" name="customer" id="prepaidCust"/>
-                              <input type="number" name="bulan" value="1" id="prepaidBln" data-lastval="1"/>
+                              <input type="number" name="bulan" value="1" min="1" max="24" step="1" id="prepaidBln"/>
                               
                           </div>
                           <div class="alert text-center text-danger error-tanggal"></div>
