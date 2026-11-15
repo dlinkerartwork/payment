@@ -77,29 +77,32 @@
                   </a>
 
 @php
-  $text ='%0A---------%0A*
-Pembayaran*%0A%0A
-Tanggal Bayar: '.$tgl_bayar.' %0A
-Kode Pelanggan : '.$customer->cust_id.' %0A
-Nama : '.$customer->nama.' %0A
-Harga : '.number_format($total).' %0A';
-if($sudah>0){
-  $text .='Sudah Bayar : '.number_format($sudah).' %0A';
-}
-$text .='Subtotal : '.number_format($subtotal).' %0A
-Bayar : '.number_format($bayar).' %0A';
-if($selisih>0)
-	{
-    $text .='Kurang Bayar Rp. '.number_format(abs($selisih),0,".",",").' %0A';
+  // The success page receives all invoice lines from the completed request.
+  // Build the share text from saved rows, not from client-submitted totals.
+  $receiptNumber = count($invoices) ? $invoices[0]->nomor : $nomor;
+  $receiptDue = collect($invoices)->sum('harga');
+  $receiptPaid = collect($invoices)->sum('bayar');
+  $cashDate = count($invoices) ? $invoices[0]->received_at : null;
+  $shareLines = [
+    '*NOTA PEMBAYARAN INTERNET*',
+    'Nomor: ' . $receiptNumber,
+    'Customer: ' . $customer->cust_id . ' - ' . $customer->nama,
+    'Tanggal diterima: ' . ($cashDate ?: 'Tidak tercatat'),
+    'Rincian:'
+  ];
+  foreach ($invoices as $line) {
+    $period = \Carbon\Carbon::parse($line->billing_period ?: $line->payment_date)->format('m/Y');
+    $shareLines[] = $line->nama_layanan . ' (' . $period . ')';
+    $shareLines[] = '  Tagihan Rp ' . number_format($line->harga, 0, ',', '.')
+      . ' | Bayar Rp ' . number_format($line->bayar, 0, ',', '.');
   }
-  else if( $selisih<0 ){
-    $text .='Lebih Bayar Rp. '.number_format(abs($selisih),0,".",",").' %0A';
-  }
-$text .= '---------';
+  $shareLines[] = 'Total Tagihan: Rp ' . number_format($receiptDue, 0, ',', '.');
+  $shareLines[] = 'Total Bayar: Rp ' . number_format($receiptPaid, 0, ',', '.');
+  $shareText = implode("\n", $shareLines);
 @endphp
-
-		  <a class="btn bg-green mb-3" style="margin-left: .2rem; background-color: #1bad1b;" href="whatsapp://send?text=
-{{$text}}" target="_blank"><i class="fa fa-whatsapp" style="font-size:18px;"></i> Bagikan
+                  <a class="btn bg-green mb-3" style="margin-left: .2rem; background-color: #1bad1b;"
+                     href="https://wa.me/?text={{rawurlencode($shareText)}}" target="_blank" rel="noopener noreferrer">
+                     <i class="fa fa-whatsapp" style="font-size:18px;"></i> Bagikan
                   </a>
 		</center>
 
