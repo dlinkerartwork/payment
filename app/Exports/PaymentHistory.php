@@ -6,77 +6,77 @@ use App\Models\Invoice;
 use Illuminate\Contracts\View\View;
 use Maatwebsite\Excel\Concerns\FromView;
 use Maatwebsite\Excel\Concerns\WithStyles;
+use Maatwebsite\Excel\Concerns\WithTitle;
+use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
-use Maatwebsite\Excel\Concerns\WithTitle;
-
-use Maatwebsite\Excel\Concerns\ShouldAutoSize;
-use Auth;
 use Carbon\Carbon;
+use Auth;
 
 class PaymentHistory implements FromView, WithStyles, WithTitle, ShouldAutoSize
 {
-    private $invoice;
+    private $receipts;
 
-    function __construct($start_date=null,$end_date=null,$petugas=null)
+    public function __construct($start_date = null, $end_date = null, $petugas = null)
     {
-      $start_date = Carbon::createFromFormat('Y-m-d H:i:s',$start_date);
-      $end_date = Carbon::createFromFormat('Y-m-d H:i:s',$end_date);
-      if (!is_null($start_date)) {
-        if ($petugas==-1) {
-          $this->invoice = Invoice::where('payment_date', '>=',$start_date)->where('payment_date', '<=',$end_date)->get();
-        }else {
-          $this->invoice = Invoice::where('user_id', $petugas)->where('payment_date', '>=',$start_date)->where('payment_date', '<=',$end_date)->get();
-        }
-      }else {
-        if (Auth::user()->hasRole('Administrator')) {
-          $this->invoice = Invoice::all();
-        }else {
-          $this->invoice = Invoice::where('user_id', Auth::id())->get();
-        }
-      }
+        // The unfiltered export must not try to parse null dates.
+        $query = Invoice::with(['customer', 'user']);
 
+        if ($start_date !== null && $start_date !== '' && $end_date !== null && $end_date !== '') {
+            $start = $start_date instanceof Carbon ? $start_date : Carbon::parse($start_date);
+            $end = $end_date instanceof Carbon ? $end_date : Carbon::parse($end_date);
+            $query->whereBetween('payment_date', [$start, $end]);
 
+            if ((string) $petugas !== '-1' && $petugas !== null && $petugas !== '') {
+                $query->where('user_id', $petugas);
+            }
+        } elseif (!Auth::user()->hasRole('Administrator')) {
+            $query->where('user_id', Auth::id());
+        }
+
+        $lines = $query->orderBy('id')->get();
+
+        // Group for export only; money is summed from individual stored details.
+        // Never group invoices without a receipt number or across customers/users.
+        $this->receipts = $lines->groupBy(function ($line) {
+            if (!$line->nomor) {
+                return 'row:' . $line->id;
+            }
+            return 'receipt:' . $line->customer_id . ':' . $line->user_id . ':' . $line->nomor;
+        });
     }
 
-     public function styles(Worksheet $sheet)
+    public function styles(Worksheet $sheet)
     {
+        $lastRow = max(1, 2 + $this->receipts->count());
 
-      $sheet->getStyle('A1:J1')->getAlignment()->applyFromArray(
-        array('horizontal' => Alignment::HORIZONTAL_CENTER,'vertical'=>Alignment::VERTICAL_CENTER)
-      );
-      $sheet->getStyle('A2:J'.strval(1+$this->invoice->count()))->applyFromArray(
-              array('borders' => array(
-                    'allBorders' => array(
-                        'borderStyle' => Border::BORDER_THIN,
-                        'color' => array('argb' => '00000000'),
-                    ),
-            )
-          )
-      );
+        $sheet->getStyle('A1:J1')->getAlignment()->applyFromArray([
+            'horizontal' => Alignment::HORIZONTAL_CENTER,
+            'vertical' => Alignment::VERTICAL_CENTER,
+        ]);
 
-      $sheet->getStyle('A1:J1')->applyFromArray(
-              array('borders' => array(
-                    'allBorders' => array(
-                        'borderStyle' => Border::BORDER_THICK,
-                        'color' => array('argb' => '00000000'),
-                    ),
-            )
-          )
-      );
+        $sheet->getStyle('A1:J' . $lastRow)->applyFromArray([
+            'borders' => [
+                'allBorders' => [
+                    'borderStyle' => Border::BORDER_THIN,
+                    'color' => ['argb' => '00000000'],
+                ],
+            ],
+        ]);
 
-
+        $sheet->getStyle('A1:J1')->getBorders()->getBottom()->setBorderStyle(Border::BORDER_THICK);
+        $sheet->getStyle('G2:H' . $lastRow)->getNumberFormat()->setFormatCode('#,##0.00');
     }
 
-     public function view(): View
-     {
-         return view('exports.payment_history', [
-             'invoice' => $this->invoice
-         ]);
-     }
+    public function view(): View
+    {
+        return view('exports.payment_history', [
+            'receipts' => $this->receipts,
+        ]);
+    }
 
-     public function title(): string
+    public function title(): string
     {
         return 'Invoice';
     }
