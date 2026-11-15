@@ -332,7 +332,7 @@ $text .= '
             || $lineCount !== count($layanan_id)
             || $lineCount !== count($nama_layanan)
             || $lineCount !== count($harga)) {
-            throw \\Illuminate\\Validation\\ValidationException::withMessages([
+            throw \Illuminate\Validation\ValidationException::withMessages([
                 'tanggal' => 'Jumlah detail prepaid tidak sesuai. Muat ulang formulir.',
             ]);
         }
@@ -345,7 +345,7 @@ $text .= '
         for ($j = 0; $j < $lineCount; $j++) {
             $subscription = $subscriptions->get($langganan_id[$j]);
             if (!$subscription) {
-                throw \\Illuminate\\Validation\\ValidationException::withMessages([
+                throw \Illuminate\Validation\ValidationException::withMessages([
                     'lgn_id' => 'Langganan bukan milik customer ini.',
                 ]);
             }
@@ -355,7 +355,7 @@ $text .= '
             $period = Carbon::createFromFormat('Y-m-d', $tanggal[$j])->startOfMonth();
             $key = $subscription->id . ':' . $period->format('Y-m');
             if ($charge <= 0 || $paid <= 0 || (int) $layanan_id[$j] !== (int) $subscription->layanan_id) {
-                throw \\Illuminate\\Validation\\ValidationException::withMessages([
+                throw \Illuminate\Validation\ValidationException::withMessages([
                     'nominal' => 'Data layanan atau nominal prepaid tidak valid.',
                 ]);
             }
@@ -371,7 +371,7 @@ $text .= '
             }
             $periodAmounts[$key] += $paid;
             if ($periodAmounts[$key] > $periodLimits[$key]) {
-                throw \\Illuminate\\Validation\\ValidationException::withMessages([
+                throw \Illuminate\Validation\ValidationException::withMessages([
                     'nominal' => 'Total prepaid melebihi tagihan untuk periode ' . $period->format('Y-m') . '.',
                 ]);
             }
@@ -392,7 +392,7 @@ $text .= '
                 ->sum('bayar');
 
             if ($alreadyPaid + $amount > $periodLimits[$key]) {
-                throw \\Illuminate\\Validation\\ValidationException::withMessages([
+                throw \Illuminate\Validation\ValidationException::withMessages([
                     'nominal' => 'Tagihan ' . $periodKey . ' sudah lunas atau sisa tagihannya lebih kecil dari nominal input.',
                 ]);
             }
