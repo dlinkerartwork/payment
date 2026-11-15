@@ -44,7 +44,11 @@ class GeneralController extends BaseController
 
 		// Match Status Pembayaran: allocation belongs to a billing month,
 		// rather than the date the cash was received.
-		$periodStart = Carbon::now()->startOfMonth();
+		$setting = Setting::where('key', 'lock_input')->first();
+		$lockedNextMonth = $setting && (int) $setting->value === 1;
+		$periodStart = $lockedNextMonth
+			? Carbon::now()->addMonth()->startOfMonth()
+			: Carbon::now()->startOfMonth();
 		$periodEnd = $periodStart->copy()->addMonth();
 		$periodExpression = 'COALESCE(billing_period, DATE(payment_date))';
 		$paidBySubscription = DB::table('invoice')
@@ -63,6 +67,7 @@ class GeneralController extends BaseController
 			'alamat' => $customer->alamat,
 			'hp' => $customer->hp,
 			'layanan' => [],
+			'billing_period' => $periodStart->format('Y-m'),
 		];
 
 		foreach ($langganan as $lgn) {
