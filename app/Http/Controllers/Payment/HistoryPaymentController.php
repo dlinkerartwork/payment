@@ -138,15 +138,47 @@ class HistoryPaymentController extends Controller
 
   public function update(Request $request,$id)
   {
-    // Monetary edits must never accept negative, nonnumeric, or malformed input.
+    // Correct an allocation, not a cash receipt date or service period.
     $data = $request->validate([
       'nominal_baru' => 'required|integer|min:0',
     ]);
-    $invoice = Invoice::findOrFail($id);
-    $invoice->bayar = (int) $data['nominal_baru'];
-    $invoice->save();
-    return redirect(route('payment_history.show',$invoice->id))
-      ->with('success','Nominal pembayaran berhasil diubah!');
+    $newAmount = (int) $data['nominal_baru'];
+
+    $result = DB::transaction(function () use ($id, $newAmount) {
+      // Serialize edits with other corrections for the same subscription.
+      $initial = Invoice::findOrFail($id);
+      $subscription = Langganan::where('id', $initial->langganan_id)
+        ->lockForUpdate()->first();
+      $invoice = Invoice::where('id', $id)->lockForUpdate()->firstOrFail();
+
+      // The original invoice price preserves the tariff applied to this
+      // particular historical billing period.
+      $charge = (int) $invoice->harga;
+      $period = Carbon::parse($invoice->billing_period ?: $invoice->payment_date)
+        ->startOfMonth();
+      $end = $period->copy()->addMonth();
+
+      $paidInOtherReceipts = DB::table('invoice')
+        ->where('langganan_id', $invoice->langganan_id)
+        ->where('id', '<>', $invoice->id)
+        ->whereRaw('COALESCE(billing_period, DATE(payment_date)) >= ?', [$period->toDateString()])
+        ->whereRaw('COALESCE(billing_period, DATE(payment_date)) < ?', [$end->toDateString()])
+        ->sum('bayar');
+
+      if ($charge <= 0 || $newAmount + (int) $paidInOtherReceipts > $charge) {
+        throw \Illuminate\Validation\ValidationException::withMessages([
+          'nominal_baru' => 'Nominal melebihi sisa tagihan layanan untuk bulan ini. Maksimal Rp '
+            . number_format(max(0, $charge - (int) $paidInOtherReceipts), 0, '.', ','),
+        ]);
+      }
+
+      $invoice->bayar = $newAmount;
+      $invoice->save();
+      return $invoice;
+    }, 3);
+
+    return redirect(route('payment_history.show', $result->id))
+      ->with('success', 'Nominal pembayaran diperbarui. Status koneksi layanan tidak diubah.');
   }
 
   /**
