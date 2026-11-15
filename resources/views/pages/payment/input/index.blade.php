@@ -329,8 +329,8 @@ $('#customer').on('change', function() {
             addLayanan(layanan,x);
             // console.log(layanan.nama_layanan);
             $('#harga').val(layanan.harga);
-            $('#nominal_pajak').val(layanan.pajak);
-            $('#total_tagihan').val(layanan.harga+layanan.pajak);
+            $('#nominal_pajak').val(layanan.nominal_pajak);
+            $('#total_tagihan').val(Number(layanan.harga) + Number(layanan.nominal_pajak));
             $('#sudah_bayar').val(layanan.sudah_bayar);
             totalan += layanan.nominal_bayar;            
             sudah += layanan.sudah_bayar; 
