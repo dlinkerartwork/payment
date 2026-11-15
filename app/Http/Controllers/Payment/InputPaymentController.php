@@ -456,8 +456,8 @@ $text .= '
             $periodEnd = $periodStart->copy()->addMonth();
             $alreadyPaid = DB::table('invoice')
                 ->where('langganan_id', (int) $subscriptionId)
-                ->where('payment_date', '>=', $periodStart)
-                ->where('payment_date', '<', $periodEnd)
+                ->whereRaw('COALESCE(billing_period, DATE(payment_date)) >= ?', [$periodStart->toDateString()])
+                ->whereRaw('COALESCE(billing_period, DATE(payment_date)) < ?', [$periodEnd->toDateString()])
                 ->sum('bayar');
 
             if ($alreadyPaid + $amount > $periodLimits[$key]) {
