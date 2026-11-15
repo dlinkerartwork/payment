@@ -58,7 +58,8 @@
                     <th>Alamat</th>
                     <th>Layanan</th>
                     <th>Total Tagihan</th>
-                    <th>Total Bayar</th>
+                    <th>Bayar Bulan Ini</th>
+                    <th>Sisa Bulan Ini</th>
                     <th>{{$bln2}}</th>
                     <th>{{$bln}}</th>
             
@@ -67,50 +68,20 @@
                 <tbody>
 
 
-                  @foreach ($customer as $cust)
-                    @php
-                   if($layanan_id ==2){
-                    $lg = $langganan->where('customer_id','=',$cust->id)->wherein('layanan_id',[2,14,15,16,17,18]);
-                    }
-                   else{
-                     $lg = $langganan->where('customer_id','=',$cust->id)->where('layanan_id','=',$layanan_id);
-                    }
-                  @endphp
-                  @foreach($lg as $lgg)
-                      @php
-                        $jumlah = 0;
-                        $first_day = Carbon\Carbon::parse($tahun."-".substr(str_repeat(0, 2).(string)$bulan, - 2)."-01 00:00:00")->startOfMonth();
-                        $last_day = Carbon\Carbon::parse($tahun."-".substr(str_repeat(0, 2).(string)$bulan, - 2)."-01 00:00:00")->endOfMonth();
-                      @endphp
-
-                      @foreach ($lgg->invoice->where('payment_date','>=', $first_day)->where('payment_date','<=',$last_day)->where('langganan_id','=',$lgg->id) as $invoice)
-                        @php
-                          $jumlah += $invoice->bayar;
-                        @endphp
-                      @endforeach
-                      
-                      <tr>
-                        <td>{{$cust->cust_id}}</td>
-                        <td>{{$cust->nama}}</td>
-                        <td> '{{$cust->getRawOriginal('no_identitas')}} </td>
-                        <td>{{$cust->alamat}}</td>
-                        <td>{{$lgg->layanan->nama}}</td>
-                        <td>{{number_format($lgg->harga+$lgg->harga_pajak,0,".",",")}}</td>
-                        <td>{{$jumlah}}</td>    
-                        
-                        <!-- Bulan 2 -->
-                        @php
-                          $bulan2 = $bulan-1;
-                          $jumlah2 = 0;
-                          $first_day = Carbon\Carbon::parse($tahun."-".substr(str_repeat(0, 2).(string)$bulan2, - 2)."-01 00:00:00")->startOfMonth();
-                          $last_day = Carbon\Carbon::parse($tahun."-".substr(str_repeat(0, 2).(string)$bulan2, - 2)."-01 00:00:00")->endOfMonth();
-                        @endphp
-                        
-                        @foreach ($lgg->invoice->where('payment_date','>=', $first_day)->where('payment_date','<=',$last_day)->where('langganan_id','=',$lgg->id) as $invoice)
-                          @php
-                            $jumlah2 += $invoice->bayar;
-                          @endphp
-                        @endforeach
+                  @foreach ($rows as $data)
+                    <tr>
+                      <td>{{$data->cust_id}}</td>
+                      <td>{{$data->customer_nama}}</td>
+                      <td>{{$data->no_identitas ? '*****'.substr($data->no_identitas, -6) : '-'}}</td>
+                      <td>{{$data->alamat}}</td>
+                      <td>{{$data->layanan_nama}}</td>
+                      <td>{{number_format($data->tagihan,0,".",",")}}</td>
+                      <td>{{number_format($data->bayar_bulan_ini,0,".",",")}}</td>
+                      <td>{{number_format($data->sisa_tagihan,0,".",",")}}</td>
+                      <td>{{$data->status_bulan_lalu}}</td>
+                      <td>{{$data->status_bulan_ini}}</td>
+                    </tr>
+                  @endforeach
 
                         @if ($jumlah2 >= $lgg->harga+$lgg->harga_pajak)
                             <td>Lunas</td>
