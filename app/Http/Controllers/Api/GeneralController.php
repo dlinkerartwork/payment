@@ -28,61 +28,58 @@ class GeneralController extends BaseController
 {
 	public function getCustomer(Request $request)
 	{
-
 		if (!$request->id) {
-		return $this->responseSuccess([]);
+			return $this->responseSuccess([]);
 		}
-		
+
 		$customer = Customer::find($request->id);
-		
-		$langganan = \App\Models\Langganan::with(['customer','layanan'])
-		->where('customer_id',$request->id)
-		->orderby('id','ASC')
-		->get(); 
-		
-		$data=array(
-			'no_identitas'=>$customer->no_identitas,
-			'nama'=>$customer->nama,
-			'alias'=>$customer->alias,
-			'alamat'=>$customer->alamat,
-			'hp'=>$customer->hp,
-		);
-		$sudah_bayar = 0;
-		foreach($langganan as $lgn) {
-			$first_day = Carbon::now()->startOfMonth();
-			$last_day = Carbon::now()->endOfMonth();
-			
-			$invoice = Invoice::where('customer_id', $request->id)
-			->where('langganan_id', '=',$lgn->id)
-			->where('payment_date', '>=',$first_day)
-			->where('payment_date', '<=',$last_day)
-			->orderby('langganan_id','ASC')
-			->get();
-			if(count($invoice)>0){
-				$sudah_bayar = 0;
-				foreach ($invoice as $key) {
-					$sudah_bayar += $key->bayar;
-				}
-			}else{
-				$sudah_bayar = 0;
-			}
-			//$data['sudah_bayar']=number_format($sudah_bayar,0,".",",");
-			
-			$data['layanan'][]=array(
-				'lgn_id'=>$lgn->id,
-				'layanan_id'=>$lgn->layanan->id,
-				'nama_layanan'=>$lgn->layanan->nama,
-				// 'harga'=number_format($lgn->layanan->harga,0,".",","),
-				'harga'=>$lgn->harga,
-				// 'nominal_pajak'=>number_format($lgn->layanan->harga_pajak,0,".",",");
-				'nominal_pajak'=>$lgn->harga_pajak,
-				// 'nominal_bayar'=>number_format($lgn->layanan->harga_pajak+$lgn->layanan->harga,0,".",",");
-				'nominal_bayar'=>$lgn->harga_pajak+$lgn->harga,
-				// $data['layanan']=$ye;
-				'sudah_bayar'=>$sudah_bayar
-			);
+		if (!$customer) {
+			return response()->json(['message' => 'Customer tidak ditemukan.'], 404);
 		}
-		
+
+		$langganan = Langganan::with('layanan')
+			->where('customer_id', $customer->id)
+			->orderBy('id', 'ASC')
+			->get();
+
+		// Match Status Pembayaran: allocation belongs to a billing month,
+		// rather than the date the cash was received.
+		$periodStart = Carbon::now()->startOfMonth();
+		$periodEnd = $periodStart->copy()->addMonth();
+		$periodExpression = 'COALESCE(billing_period, DATE(payment_date))';
+		$paidBySubscription = DB::table('invoice')
+			->select('langganan_id')
+			->selectRaw('COALESCE(SUM(bayar), 0) AS total_bayar')
+			->where('customer_id', $customer->id)
+			->whereRaw($periodExpression . ' >= ?', [$periodStart->toDateString()])
+			->whereRaw($periodExpression . ' < ?', [$periodEnd->toDateString()])
+			->groupBy('langganan_id')
+			->pluck('total_bayar', 'langganan_id');
+
+		$data = [
+			'no_identitas' => $customer->no_identitas,
+			'nama' => $customer->nama,
+			'alias' => $customer->alias,
+			'alamat' => $customer->alamat,
+			'hp' => $customer->hp,
+			'layanan' => [],
+		];
+
+		foreach ($langganan as $lgn) {
+			if (!$lgn->layanan) {
+				continue;
+			}
+			$data['layanan'][] = [
+				'lgn_id' => $lgn->id,
+				'layanan_id' => $lgn->layanan->id,
+				'nama_layanan' => $lgn->layanan->nama,
+				'harga' => $lgn->harga,
+				'nominal_pajak' => $lgn->harga_pajak,
+				'nominal_bayar' => (float) $lgn->harga + (float) $lgn->harga_pajak,
+				'sudah_bayar' => (float) $paidBySubscription->get($lgn->id, 0),
+			];
+		}
+
 		return $this->responseSuccess($data);
 	}
 
