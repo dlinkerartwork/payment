@@ -103,6 +103,75 @@ class InputPaymentController extends Controller
 		$nama_layanan = explode(',',$request->nama_layanan);
 		$harga = explode(',',$request->harga);
 		$mbayar = explode(',',$request->bayar);
+
+        // Validate regular-payment allocations on the server, since hidden
+        // form fields can be modified or become stale after an invoice edit.
+        $count = count($langganan_id);
+        if ($count < 1 || count($layanan_id) !== $count
+            || count($nama_layanan) !== $count || count($harga) !== $count
+            || count($mbayar) !== $count) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'bayar' => 'Detail pembayaran tidak sesuai. Muat ulang halaman.',
+            ]);
+        }
+
+        $setting = Setting::where('key', 'lock_input')->first();
+        $lockedNextMonth = $setting && (int) $setting->value === 1;
+        $billingStart = $lockedNextMonth
+            ? Carbon::now()->addMonth()->startOfMonth()
+            : Carbon::now()->startOfMonth();
+        $billingEnd = $billingStart->copy()->addMonth();
+        $subscriptions = Langganan::where('customer_id', $customer->id)
+            ->whereIn('id', $langganan_id)
+            ->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $submittedAmounts = [];
+
+        for ($i = 0; $i < $count; $i++) {
+            $subscription = $subscriptions->get($langganan_id[$i]);
+            $amount = $mbayar[$i];
+            if (!$subscription
+                || !ctype_digit((string) $amount)
+                || (int) $amount <= 0
+                || (int) $layanan_id[$i] !== (int) $subscription->layanan_id) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'bayar' => 'Langganan atau nominal pembayaran tidak valid.',
+                ]);
+            }
+
+            $charge = (int) $subscription->harga + (int) $subscription->harga_pajak;
+            if ($charge <= 0) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'bayar' => 'Tarif langganan tidak valid.',
+                ]);
+            }
+
+            // Never use client-provided tariff/description as authoritative.
+            $harga[$i] = $charge;
+            $service = Layanan::find($subscription->layanan_id);
+            $nama_layanan[$i] = $service ? $service->nama : $nama_layanan[$i];
+            $key = $subscription->id;
+            if (!isset($submittedAmounts[$key])) {
+                $submittedAmounts[$key] = 0;
+            }
+            $submittedAmounts[$key] += (int) $amount;
+        }
+
+        foreach ($submittedAmounts as $subscriptionId => $amount) {
+            $subscription = $subscriptions->get($subscriptionId);
+            $charge = (int) $subscription->harga + (int) $subscription->harga_pajak;
+            $alreadyPaid = DB::table('invoice')
+                ->where('langganan_id', $subscriptionId)
+                ->whereRaw('COALESCE(billing_period, DATE(payment_date)) >= ?', [$billingStart->toDateString()])
+                ->whereRaw('COALESCE(billing_period, DATE(payment_date)) < ?', [$billingEnd->toDateString()])
+                ->sum('bayar');
+            if ($amount + (int) $alreadyPaid > $charge) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'bayar' => 'Pembayaran melebihi sisa tagihan periode '
+                        . $billingStart->format('Y-m') . '. Muat ulang halaman untuk melihat nominal terbaru.',
+                ]);
+            }
+        }
+
 		$bayar = 0;
 		$nomor = [];
 		foreach($mbayar as $b){
