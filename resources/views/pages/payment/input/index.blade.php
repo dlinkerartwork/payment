@@ -265,7 +265,7 @@
       }
       dates.each(function() {
         const value = $(this).val();
-        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) {
           valid = false;
         }
       });
