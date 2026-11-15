@@ -87,6 +87,7 @@ Route::group(['middleware' => ['auth','status']], function(){
   
   Route::get('/payment/rekapitulasi', 'Payment\RekapitulasiController@index')->name('payment_rekapitulasi.index')->middleware(['permission:Payment Rekapitulasi']);
   Route::get('/payment/rekapitulasi/export/{tahun}', 'Payment\RekapitulasiController@export')->name('payment_rekapitulasi.export')->middleware(['permission:Payment Rekapitulasi']);
+  Route::get('/payment/rekapitulasi/kas/{tahun}', 'Payment\RekapitulasiController@cashReceipts')->name('payment_rekapitulasi.cash_receipts')->middleware(['permission:Payment Rekapitulasi']);
   Route::post('/payment/rekapitulasi', 'Payment\RekapitulasiController@post')->name('payment_rekapitulasi.post')->middleware(['permission:Payment Rekapitulasi']);
 
   Route::get('/payment/status', 'Payment\StatusPembayaranController@index')->name('status_pembayaran.index')->middleware(['permission:Status Pembayaran']);
