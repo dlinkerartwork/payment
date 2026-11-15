@@ -255,29 +255,24 @@
   $('#prepaidPay').on('click', function() {
        
 
-      let tanggal = $(".datepicker").val();
-        let valid = true;
+      let valid = true;
+      let dates = $('#prepaidForm input[name="tanggal[]"]');
+      $('.error-tanggal').text('');
 
-        $(".error-tanggal").text(""); // reset error text
-
-        // Cek tidak boleh kosong
-        if (!tanggal) {
-            $(".error-tanggal").text("Tanggal tidak boleh kosong.");
-            valid = false;
+      if (!dates.length) {
+        $('.error-tanggal').text('Tambahkan setidaknya satu periode pembayaran.');
+        return;
+      }
+      dates.each(function() {
+        const value = $(this).val();
+        if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(value)) {
+          valid = false;
         }
-
-        // Cek format tanggal (yyyy-mm-dd)
-        let regexTanggal = /^\d{4}-\d{2}-\d{2}$/;
-        if (tanggal && !regexTanggal.test(tanggal)) {
-            $(".error-tanggal").text("Format tanggal tidak valid (yyyy-mm-dd).");
-            valid = false;
-        }
-
-        // Jika invalid → hentikan submit
-        if (!valid) {
-          console.log('not valid');
-           return;
-        }
+      });
+      if (!valid) {
+        $('.error-tanggal').text('Seluruh tanggal harus diisi dengan format yyyy-mm-dd.');
+        return;
+      }
       $('#prepaidPay').prop('disabled', true);
        $('#prepaidForm').submit();
       $("#tambah-button").prop('disabled', true);
