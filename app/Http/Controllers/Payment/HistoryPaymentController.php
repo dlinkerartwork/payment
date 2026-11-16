@@ -46,6 +46,26 @@ class HistoryPaymentController extends Controller
     return view('pages.payment.history.input', compact('pageConfigs', 'breadcrumbs', 'user'));
   }
 
+  /**
+   * The deployed datepicker may display dd/mm/yyyy while the request may also
+   * contain the ISO yyyy-mm-dd format. Reject invalid calendar dates.
+   */
+  private function parseHistoryDate($value, $field)
+  {
+    $format = strpos($value, '/') !== false ? 'd/m/Y' : 'Y-m-d';
+    try {
+      $date = Carbon::createFromFormat('!' . $format, $value);
+      if (!$date || $date->format($format) !== $value) {
+        throw new \InvalidArgumentException('Invalid date');
+      }
+      return $date;
+    } catch (\Exception $exception) {
+      throw \Illuminate\Validation\ValidationException::withMessages([
+        $field => 'Format tanggal tidak valid. Gunakan dd/mm/yyyy atau yyyy-mm-dd.',
+      ]);
+    }
+  }
+
   public function history_input(Request $request)
   {
     $pageConfigs = Helper::getPageConfigs();
@@ -54,12 +74,17 @@ class HistoryPaymentController extends Controller
     ];
     
     $filters = $request->validate([
-      'tanggal_awal' => 'required|date_format:Y-m-d',
-      'tanggal_akhir' => 'required|date_format:Y-m-d|after_or_equal:tanggal_awal',
+      'tanggal_awal' => 'required|string',
+      'tanggal_akhir' => 'required|string',
       'petugas' => 'required',
     ]);
-    $start_date = Carbon::createFromFormat('Y-m-d', $filters['tanggal_awal'])->startOfDay();
-    $finish_date = Carbon::createFromFormat('Y-m-d', $filters['tanggal_akhir'])->endOfDay();
+    $start_date = $this->parseHistoryDate($filters['tanggal_awal'], 'tanggal_awal')->startOfDay();
+    $finish_date = $this->parseHistoryDate($filters['tanggal_akhir'], 'tanggal_akhir')->endOfDay();
+    if ($finish_date->lt($start_date)) {
+      throw \Illuminate\Validation\ValidationException::withMessages([
+        'tanggal_akhir' => 'Tanggal akhir tidak boleh lebih awal dari tanggal awal.',
+      ]);
+    }
 
     // New payments: actual receipt date. Historical records without
     // received_at: legacy payment_date fallback.
