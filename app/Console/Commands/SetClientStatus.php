@@ -115,6 +115,13 @@ class SetClientStatus extends Command
         ->groupBy('langganan_id')
         ->pluck('total_bayar', 'langganan_id');
 
+      // Legacy day-6 activation checks invoice existence on calendar days 1-5,
+      // without checking the sum paid against the subscription tariff.
+      $legacyDetectedIds = DB::table('invoice')
+        ->where('payment_date', '>=', $start->toDateTimeString())
+        ->where('payment_date', '<', $start->copy()->addDays(5)->toDateTimeString())
+        ->distinct()->pluck('langganan_id')->flip();
+
       $subscriptions = DB::table('langganan')
         ->leftJoin('customer', 'customer.id', '=', 'langganan.customer_id')
         ->select('langganan.id', 'langganan.status', 'langganan.harga',
@@ -130,6 +137,9 @@ class SetClientStatus extends Command
           'invalid' => 0, 'outstanding' => 0],
       ];
       $excluded = 0;
+      $legacyPartialWouldEnable = 0;
+      $legacyMissesPaid = 0;
+      $legacyMatchesPaid = 0;
       foreach ($subscriptions as $subscription) {
         if (strtoupper(trim((string) $subscription->nama_customer)) === 'NON AKTIF') {
           $excluded++;
@@ -146,6 +156,16 @@ class SetClientStatus extends Command
         }
 
         $received = (int) $paidAmounts->get($subscription->id, 0);
+        if ($group === 'aktif') {
+          $legacyDetected = $legacyDetectedIds->has($subscription->id);
+          if ($legacyDetected && $received < $charge) {
+            $legacyPartialWouldEnable++;
+          } elseif (!$legacyDetected && $received >= $charge) {
+            $legacyMissesPaid++;
+          } elseif ($legacyDetected && $received >= $charge) {
+            $legacyMatchesPaid++;
+          }
+        }
         if ($received >= $charge) {
           $groups[$group]['paid']++;
         } elseif ($received > 0) {
@@ -170,6 +190,12 @@ class SetClientStatus extends Command
         $this->line('Sisa tagihan teoritis: Rp '
           . number_format($data['outstanding'], 0, ',', '.'));
       }
+      $this->line('--- PERBANDINGAN FILTER CRON LAMA (langganan aktif, tarif valid) ---');
+      $this->line('Lunas dan terdeteksi tanggal 1-5: ' . $legacyMatchesPaid);
+      $this->line('Belum lunas tetapi terdeteksi tanggal 1-5: ' . $legacyPartialWouldEnable);
+      $this->line('Lunas tetapi tidak terdeteksi tanggal 1-5: ' . $legacyMissesPaid);
+      $this->warn('Angka ini hanya audit kecocokan query, bukan keputusan router atau daftar tindakan.');
+      $this->warn('Invoice tanggal 1-5 belum tentu berarti pembayaran lunas.');
       $this->warn('Sisa tagihan pada langganan tidak aktif bukan otomatis piutang.');
       $this->warn('Preview tidak menentukan keputusan enable/disable MikroTik.');
       return 0;
