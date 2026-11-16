@@ -53,26 +53,31 @@ class HistoryPaymentController extends Controller
       ["link" => "/", "name" => __('locale.Home')], ["name" => "History Payment"]
     ];
     
-    $raw_start_date = explode('/',$request->tanggal_awal);
-    $raw_finish_date = explode('/',$request->tanggal_akhir);
-    $start_date = Carbon::create((int)$raw_start_date[2], (int)$raw_start_date[1], (int)$raw_start_date[0], 00,00,00);
-    $finish_date = Carbon::create((int)$raw_finish_date[2], (int)$raw_finish_date[1], (int)$raw_finish_date[0], 23,59,59);
+    $filters = $request->validate([
+      'tanggal_awal' => 'required|date_format:Y-m-d',
+      'tanggal_akhir' => 'required|date_format:Y-m-d|after_or_equal:tanggal_awal',
+      'petugas' => 'required',
+    ]);
+    $start_date = Carbon::createFromFormat('Y-m-d', $filters['tanggal_awal'])->startOfDay();
+    $finish_date = Carbon::createFromFormat('Y-m-d', $filters['tanggal_akhir'])->endOfDay();
 
-    // echo $request->petugas();return; 
-    if ($request->petugas==-1) {
-      // $invoice = Invoice::where('payment_date', '>=',$start_date)->where('payment_date', '<=',$finish_date)->get();
-      $invoice = DB::table('invoice')->select('invoice.id','invoice.customer_id','invoice.user_id','invoice.nomor','invoice.nama_layanan','customer.cust_id','customer.nama as nama_customer','customer.alias','invoice.harga','invoice.bayar','invoice.payment_date','invoice.received_at','invoice.billing_period','users.name as user_name')
-                                     ->join('customer','customer.id','invoice.customer_id')
-                                     ->join('users','users.id','invoice.user_id')
-                                     ->where('payment_date', '>=',$start_date)->where('payment_date', '<=',$finish_date)->get();
-    }else {
-      // $invoice = Invoice::where('user_id', $request->petugas)->where('payment_date', '>=',$start_date)->where('payment_date', '<=',$finish_date)->get();
-      $invoice = DB::table('invoice')->select('invoice.id','invoice.customer_id','invoice.user_id','invoice.nomor','invoice.nama_layanan','customer.cust_id','customer.nama as nama_customer','customer.alias','invoice.harga','invoice.bayar','invoice.payment_date','invoice.received_at','invoice.billing_period','users.name as user_name')
-                                     ->join('customer','customer.id','invoice.customer_id')
-                                     ->join('users','users.id','invoice.user_id')
-                                     ->where('user_id', $request->petugas)->where('payment_date', '>=',$start_date)->where('payment_date', '<=',$finish_date)->get();
+    // New payments: actual receipt date. Historical records without
+    // received_at: legacy payment_date fallback.
+    $receiptDate = 'COALESCE(invoice.received_at, invoice.payment_date)';
+    $query = DB::table('invoice')
+      ->select('invoice.id','invoice.customer_id','invoice.user_id','invoice.nomor',
+        'invoice.nama_layanan','customer.cust_id','customer.nama as nama_customer',
+        'customer.alias','invoice.harga','invoice.bayar','invoice.payment_date',
+        'invoice.received_at','invoice.billing_period','users.name as user_name')
+      ->join('customer','customer.id','=','invoice.customer_id')
+      ->join('users','users.id','=','invoice.user_id')
+      ->whereRaw($receiptDate . ' >= ?', [$start_date->toDateTimeString()])
+      ->whereRaw($receiptDate . ' <= ?', [$finish_date->toDateTimeString()]);
+
+    if ((string) $filters['petugas'] !== '-1') {
+      $query->where('invoice.user_id', $filters['petugas']);
     }
-	// return dd($invoice);
+    $invoice = $query->orderBy('invoice.id')->get();
     $petugas = $request->petugas;
     $receiptGroups = $this->receiptGroups($invoice);
     return view('pages.payment.history.result_input', compact('pageConfigs', 'breadcrumbs', 'invoice', 'receiptGroups', 'start_date', 'finish_date', 'petugas'));
