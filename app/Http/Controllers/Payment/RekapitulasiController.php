@@ -48,7 +48,7 @@ class RekapitulasiController extends Controller
      */
     public function cashReceipts($tahun)
     {
-      if (!preg_match('/^(20[0-9]{2})$/', (string) $tahun)) {
+      if (!ctype_digit((string) $tahun) || (int) $tahun < 2022 || (int) $tahun > 2050) {
         abort(404);
       }
 
@@ -59,8 +59,16 @@ class RekapitulasiController extends Controller
         ["name" => "Penerimaan Kas"]
       ];
 
+      // A combined/prepaid receipt can have multiple detail rows. Count
+      // receipt identities independently from cash value and detail count.
+      // Missing receipt numbers are treated as individual transactions.
+      $receiptKey = "CASE WHEN nomor IS NULL OR nomor = '' "
+        . "THEN CONCAT('row:', id) "
+        . "ELSE CONCAT('receipt:', customer_id, ':', user_id, ':', nomor) END";
       $monthly = DB::table('invoice')
-        ->selectRaw('MONTH(received_at) AS bulan, COUNT(*) AS jumlah_detail, COALESCE(SUM(bayar),0) AS total_bayar')
+        ->selectRaw('MONTH(received_at) AS bulan, COUNT(*) AS jumlah_detail, '
+          . 'COUNT(DISTINCT ' . $receiptKey . ') AS jumlah_nota, '
+          . 'COALESCE(SUM(bayar),0) AS total_bayar')
         ->whereNotNull('received_at')
         ->whereYear('received_at', (int) $tahun)
         ->groupBy(DB::raw('MONTH(received_at)'))
