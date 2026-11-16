@@ -10,6 +10,7 @@
       <th>Total Tagihan</th>
       <th>Total Bayar</th>
       <th>Tanggal Diterima</th>
+      <th>Periode Tagihan</th>
       <th>Petugas</th>
     </tr>
   </thead>
@@ -33,6 +34,7 @@
         <td>{{ (float) $tagihan }}</td>
         <td>{{ (float) $bayar }}</td>
         <td>{{ $lines->pluck('received_at')->filter()->sort()->first() ?: 'Tidak tercatat (historis)' }}</td>
+        <td>{{ $lines->map(function ($line) { return \Carbon\Carbon::parse($line->billing_period ?: $line->payment_date)->format('m/Y'); })->unique()->implode(', ') }}</td>
         <td>{{ $first->user ? $first->user->name : '-' }}</td>
       </tr>
     @endforeach
@@ -41,6 +43,7 @@
     <tr>
       <th colspan="7">Total</th>
       <th>{{ (float) $total_semua }}</th>
+      <th></th>
       <th></th>
       <th></th>
     </tr>
