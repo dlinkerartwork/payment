@@ -9,7 +9,7 @@
       <th>Layanan</th>
       <th>Total Tagihan</th>
       <th>Total Bayar</th>
-      <th>Tanggal Bayar</th>
+      <th>Tanggal Diterima</th>
       <th>Petugas</th>
     </tr>
   </thead>
@@ -32,7 +32,7 @@
         <td>{{ $services }}@if($lines->count() > 1) ({{ $lines->count() }} detail)@endif</td>
         <td>{{ (float) $tagihan }}</td>
         <td>{{ (float) $bayar }}</td>
-        <td>{{ $first->payment_date }}</td>
+        <td>{{ $lines->pluck('received_at')->filter()->sort()->first() ?: 'Tidak tercatat (historis)' }}</td>
         <td>{{ $first->user ? $first->user->name : '-' }}</td>
       </tr>
     @endforeach
