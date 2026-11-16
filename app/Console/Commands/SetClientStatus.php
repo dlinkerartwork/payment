@@ -22,7 +22,7 @@ class SetClientStatus extends Command
      *
      * @var string
      */
-    protected $signature = 'setstatus:cron {--preview : Simulasi perhitungan bulan tagihan tanpa mengubah MikroTik}';
+    protected $signature = 'setstatus:cron {--preview : Simulasi perhitungan bulan tagihan tanpa mengubah MikroTik} {--month= : Bulan simulasi YYYY-MM, hanya untuk preview}';
 
     /**
      * The console command description.
@@ -52,7 +52,16 @@ class SetClientStatus extends Command
      */
     private function previewBillingStatus()
     {
-      $start = Carbon::now('Asia/Jakarta')->startOfMonth();
+      $requestedMonth = $this->option('month');
+      if ($requestedMonth !== null && $requestedMonth !== '') {
+        if (!preg_match('/^(20[0-9]{2})-(0[1-9]|1[0-2])$/', $requestedMonth)) {
+          $this->error('Format --month tidak valid. Gunakan YYYY-MM, misalnya 2027-01.');
+          return 1;
+        }
+        $start = Carbon::createFromFormat('!Y-m-d', $requestedMonth . '-01');
+      } else {
+        $start = Carbon::now('Asia/Jakarta')->startOfMonth();
+      }
       $end = $start->copy()->addMonth();
       $period = 'COALESCE(billing_period, DATE(payment_date))';
 
@@ -128,6 +137,10 @@ class SetClientStatus extends Command
     {
       if ($this->option('preview')) {
         return $this->previewBillingStatus();
+      }
+      if ($this->option('month') !== null) {
+        $this->error('--month hanya dapat digunakan bersama --preview.');
+        return 1;
       }
       // Never execute the bulk router enable/disable routine from isolated tests.
       if (app()->environment('local')
