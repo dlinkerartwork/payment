@@ -239,6 +239,14 @@ class SetClientStatus extends Command
       $this->line('Belum ada pembayaran tercatat saat cutoff: ' . $cutoffKnownUnpaid);
       $this->line('Tidak pasti (invoice historis tanpa received_at): ' . $cutoffUnknownHistory);
       $this->line('Baru diketahui lunas setelah cutoff: ' . $latePaidCount);
+      // One concise cross-check line remains visible even when the terminal
+      // suppresses/truncates repeated informational output.
+      $this->info('RINGKASAN CUTOFF: pasti_lunas=' . $cutoffKnownPaid
+        . ', sebagian=' . $cutoffKnownPartial
+        . ', tanpa_bukti_pembayaran=' . $cutoffKnownUnpaid
+        . ', historis_tanggal_tidak_diketahui=' . $cutoffUnknownHistory
+        . ', lunas_sesudah_cutoff=' . $latePaidCount);
+      $this->warn('Tanpa bukti pembayaran saat cutoff bukan bukti belum membayar; invoice historis tidak dapat diberi tanggal kas secara asumsi.');
       $this->warn('Audit waktu menggunakan received_at tersimpan; tidak merekonstruksi perubahan atau penghapusan invoice di masa lalu.');
       $this->line('--- PERBANDINGAN FILTER CRON LAMA (langganan aktif, tarif valid) ---');
       $this->line('Lunas dan terdeteksi tanggal 1-5: ' . $legacyMatchesPaid);
