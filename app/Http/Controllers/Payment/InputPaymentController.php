@@ -49,6 +49,12 @@ class InputPaymentController extends Controller
      * Keep router changes enabled by default. Only an explicit opt-out on the
      * isolated local payment_test database skips MikroTik during manual tests.
      */
+    private function isIsolatedPaymentTest()
+    {
+        return app()->environment('local')
+            && DB::connection()->getDatabaseName() === 'payment_test';
+    }
+
     private function shouldUpdateMikrotik()
     {
         return !(app()->environment('local')
@@ -254,8 +260,12 @@ class InputPaymentController extends Controller
 			array_push($invoices,$invoice);
 
 		}
-		if ((int)Carbon::now()->format('d')>=6 && (int)Carbon::now()->format('d')<=20) {
-			dispatch(new SendGroupTelegramJob(39));
+		if (!$this->isIsolatedPaymentTest()
+			&& (int) Carbon::now()->format('d') >= 6
+			&& (int) Carbon::now()->format('d') <= 20
+			&& !empty($invoices)) {
+			// One job per receipt, not per subscription or prepaid month.
+			dispatch(new SendGroupTelegramJob($invoices[0]->id));
 		}
 
 		$pageConfigs = Helper::getPageConfigs();
@@ -507,8 +517,12 @@ $text .= '
 		}
 
 		
-		if ((int)Carbon::now()->format('d')>=6 && (int)Carbon::now()->format('d')<=20) {
-			dispatch(new SendGroupTelegramJob(39));
+		if (!$this->isIsolatedPaymentTest()
+			&& (int) Carbon::now()->format('d') >= 6
+			&& (int) Carbon::now()->format('d') <= 20
+			&& !empty($invoices)) {
+			// One job per receipt, not per subscription or prepaid month.
+			dispatch(new SendGroupTelegramJob($invoices[0]->id));
 		}
 
 		$pageConfigs = Helper::getPageConfigs();
