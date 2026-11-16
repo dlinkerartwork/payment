@@ -85,6 +85,13 @@ class SetClientStatus extends Command
             $charge = $subscription
               ? (int) $subscription->harga + (int) $subscription->harga_pajak
               : null;
+            // This is the *old* cron criterion, not an accurate paid status:
+            // it only detects invoice rows dated on the 1st through 5th.
+            $legacyDetected = DB::table('invoice')
+              ->where('langganan_id', $subscriptionId)
+              ->where('payment_date', '>=', $start->toDateTimeString())
+              ->where('payment_date', '<', $start->copy()->addDays(5)->toDateTimeString())
+              ->exists();
             $this->line(
               'Langganan #' . $subscriptionId
               . ' | ' . ($receiptLines->first()->nama_layanan ?: '-')
@@ -93,8 +100,10 @@ class SetClientStatus extends Command
               . ' | tarif sekarang=' . ($charge === null ? 'tidak ditemukan'
                 : 'Rp ' . number_format($charge, 0, ',', '.'))
               . ' | status=' . ($subscription ? $subscription->status : 'tidak ditemukan')
+              . ' | cron lama tanggal 1-5=' . ($legacyDetected ? 'TERDETEKSI' : 'TIDAK TERDETEKSI')
             );
           }
+          $this->warn('Kolom cron lama hanya meniru filter tanggal 1-5; tidak memeriksa pelunasan atau status router.');
         }
       }
 
