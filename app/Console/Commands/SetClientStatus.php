@@ -48,6 +48,13 @@ class SetClientStatus extends Command
      */
     public function handle()
     {
+      // Never execute the bulk router enable/disable routine from isolated tests.
+      if (app()->environment('local')
+          && DB::connection()->getDatabaseName() === 'payment_test') {
+        $this->warn('setstatus:cron diblokir pada payment_test: tidak ada perubahan MikroTik.');
+        return 1;
+      }
+
       $layanan = Layanan::get();
         $res = "";
         foreach ($layanan as $lyn){
@@ -56,6 +63,8 @@ class SetClientStatus extends Command
             ->distinct()
             ->join('customer','customer.id','=','langganan.customer_id')
             ->join('layanan','layanan.id','langganan.layanan_id')
+            // NON AKTIF is exempt from monthly charges and any router changes.
+            ->whereRaw("UPPER(TRIM(customer.nama)) <> 'NON AKTIF'")
             ->where('langganan.layanan_id','=',$lyn->id)
             ->orderby('customer.id','ASC')
             ->groupby('langganan_id')
@@ -74,6 +83,7 @@ class SetClientStatus extends Command
             ->join('customer','customer.id','=','invoice.customer_id')
             ->join('langganan','langganan.id','=','invoice.langganan_id')
             ->join('layanan','layanan.id','=','langganan.layanan_id')
+            ->whereRaw("UPPER(TRIM(customer.nama)) <> 'NON AKTIF'")
             ->where('langganan.layanan_id','=',$lyn->id)
             ->where('invoice.payment_date', '>=',$start_date)
             ->where('invoice.payment_date', '<=',$finish_date)
