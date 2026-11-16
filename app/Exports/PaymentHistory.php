@@ -26,7 +26,10 @@ class PaymentHistory implements FromView, WithStyles, WithTitle, ShouldAutoSize
         if ($start_date !== null && $start_date !== '' && $end_date !== null && $end_date !== '') {
             $start = $start_date instanceof Carbon ? $start_date : Carbon::parse($start_date);
             $end = $end_date instanceof Carbon ? $end_date : Carbon::parse($end_date);
-            $query->whereBetween('payment_date', [$start, $end]);
+            $query->whereRaw(
+                'COALESCE(received_at, payment_date) >= ? AND COALESCE(received_at, payment_date) <= ?',
+                [$start->toDateTimeString(), $end->toDateTimeString()]
+            );
 
             if ((string) $petugas !== '-1' && $petugas !== null && $petugas !== '') {
                 $query->where('user_id', $petugas);
