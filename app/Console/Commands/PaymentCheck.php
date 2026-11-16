@@ -50,6 +50,12 @@ class PaymentCheck extends Command
      * Read-only preview based on each subscription's billing allocation.
      * Works with prepaid across years and installments; never contacts MikroTik.
      */
+    // The special NON AKTIF customer is exempt from recurring billing and router automation.
+    private function isNonAktifCustomer($name)
+    {
+        return strtoupper(trim((string) $name)) === 'NON AKTIF';
+    }
+
     private function previewPaymentStatus()
     {
         $periodStart = Carbon::now('Asia/Jakarta')->startOfMonth();
@@ -64,15 +70,23 @@ class PaymentCheck extends Command
             ->groupBy('langganan_id')
             ->pluck('total_bayar', 'langganan_id');
 
-        $active = Langganan::where('status', 1)
-            ->select('id', 'customer_id', 'harga', 'harga_pajak')
-            ->orderBy('id')->get();
+        $active = Langganan::where('langganan.status', 1)
+            ->leftJoin('customer', 'customer.id', '=', 'langganan.customer_id')
+            ->select('langganan.id', 'langganan.customer_id',
+                'langganan.harga', 'langganan.harga_pajak',
+                'customer.nama as nama_customer')
+            ->orderBy('langganan.id')->get();
 
         $unpaid = 0;
         $partial = 0;
         $paid = 0;
         $totalOutstanding = 0;
+        $nonAktifCount = 0;
         foreach ($active as $subscription) {
+            if ($this->isNonAktifCustomer($subscription->nama_customer)) {
+                $nonAktifCount++;
+                continue;
+            }
             $charge = (int) $subscription->harga + (int) $subscription->harga_pajak;
             $receivedForPeriod = (int) $payments->get($subscription->id, 0);
             if ($charge <= 0) {
@@ -93,11 +107,12 @@ class PaymentCheck extends Command
 
         $this->info('PREVIEW SAJA - tidak mengubah status atau MikroTik');
         $this->line('Periode tagihan: ' . $periodStart->format('Y-m'));
+        $this->line('Langganan dikecualikan (customer NON AKTIF): ' . $nonAktifCount);
         $this->line('Langganan aktif lunas: ' . $paid);
         $this->line('Langganan aktif cicilan/belum lunas: ' . $partial);
         $this->line('Langganan aktif belum bayar: ' . $unpaid);
         $this->line('Total sisa tagihan: Rp ' . number_format($totalOutstanding, 0, ',', '.'));
-        $this->warn('Perkiraan saja: belum memperhitungkan aturan pengecualian layanan atau status historis.');
+        $this->warn('Perkiraan saja: selain NON AKTIF, aturan pengecualian layanan lain dan status historis belum diperhitungkan.');
         return 0;
     }
 
@@ -114,7 +129,7 @@ class PaymentCheck extends Command
             return 1;
         }
         $customer = Customer::all();
-        $langganan = Langganan::all();
+        $langganan = Langganan::with('customer')->get();
         $layanan = Layanan::all();
         $res = "";
         $ftth = [];
@@ -125,6 +140,9 @@ class PaymentCheck extends Command
          
         foreach($langganan->where('status','=',1) as $lgg)
         {
+            if ($lgg->customer && $this->isNonAktifCustomer($lgg->customer->nama)) {
+                continue;
+            }
                 
             $jumlah = 0;
             $first_day = Carbon::create(date("Y"),date("m"), 1, 00,00,00);
