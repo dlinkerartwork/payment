@@ -22,7 +22,7 @@ class PaymentCheck extends Command
      *
      * @var string
      */
-    protected $signature = 'payment:check';
+    protected $signature = 'payment:check {--preview : Periksa status tagihan tanpa perubahan database atau MikroTik}';
 
     /**
      * The console command description.
@@ -46,8 +46,73 @@ class PaymentCheck extends Command
      *
      * @return int
      */
+    /**
+     * Read-only preview based on each subscription's billing allocation.
+     * Works with prepaid across years and installments; never contacts MikroTik.
+     */
+    private function previewPaymentStatus()
+    {
+        $periodStart = Carbon::now('Asia/Jakarta')->startOfMonth();
+        $periodEnd = $periodStart->copy()->addMonth();
+        $periodExpression = 'COALESCE(billing_period, DATE(payment_date))';
+
+        $payments = DB::table('invoice')
+            ->select('langganan_id')
+            ->selectRaw('COALESCE(SUM(bayar),0) AS total_bayar')
+            ->whereRaw($periodExpression . ' >= ?', [$periodStart->toDateString()])
+            ->whereRaw($periodExpression . ' < ?', [$periodEnd->toDateString()])
+            ->groupBy('langganan_id')
+            ->pluck('total_bayar', 'langganan_id');
+
+        $active = Langganan::where('status', 1)
+            ->select('id', 'customer_id', 'harga', 'harga_pajak')
+            ->orderBy('id')->get();
+
+        $unpaid = 0;
+        $partial = 0;
+        $paid = 0;
+        $totalOutstanding = 0;
+        foreach ($active as $subscription) {
+            $charge = (int) $subscription->harga + (int) $subscription->harga_pajak;
+            $receivedForPeriod = (int) $payments->get($subscription->id, 0);
+            if ($charge <= 0) {
+                $this->warn('Tarif tidak valid pada langganan #' . $subscription->id);
+                continue;
+            }
+            if ($receivedForPeriod >= $charge) {
+                $paid++;
+                continue;
+            }
+            $totalOutstanding += $charge - $receivedForPeriod;
+            if ($receivedForPeriod > 0) {
+                $partial++;
+            } else {
+                $unpaid++;
+            }
+        }
+
+        $this->info('PREVIEW SAJA - tidak mengubah status atau MikroTik');
+        $this->line('Periode tagihan: ' . $periodStart->format('Y-m'));
+        $this->line('Langganan aktif lunas: ' . $paid);
+        $this->line('Langganan aktif cicilan/belum lunas: ' . $partial);
+        $this->line('Langganan aktif belum bayar: ' . $unpaid);
+        $this->line('Total sisa tagihan: Rp ' . number_format($totalOutstanding, 0, ',', '.'));
+        $this->warn('Perkiraan saja: belum memperhitungkan aturan pengecualian layanan atau status historis.');
+        return 0;
+    }
+
     public function handle()
-    {		
+    {
+        // Preview is always read-only; local test DB is never allowed to
+        // execute the legacy MikroTik changes from this command.
+        if ($this->option('preview')) {
+            return $this->previewPaymentStatus();
+        }
+        if (app()->environment('local')
+            && DB::connection()->getDatabaseName() === 'payment_test') {
+            $this->warn('payment:check tanpa --preview diblokir pada payment_test.');
+            return 1;
+        }
         $customer = Customer::all();
         $langganan = Langganan::all();
         $layanan = Layanan::all();
