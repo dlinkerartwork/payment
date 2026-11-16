@@ -22,7 +22,7 @@ class SetClientStatus extends Command
      *
      * @var string
      */
-    protected $signature = 'setstatus:cron {--preview : Simulasi perhitungan bulan tagihan tanpa mengubah MikroTik} {--month= : Bulan simulasi YYYY-MM, hanya untuk preview}';
+    protected $signature = 'setstatus:cron {--preview : Simulasi perhitungan bulan tagihan tanpa mengubah MikroTik} {--month= : Bulan simulasi YYYY-MM, hanya untuk preview} {--receipt= : Periksa alokasi nomor nota dalam preview}';
 
     /**
      * The console command description.
@@ -64,6 +64,39 @@ class SetClientStatus extends Command
       }
       $end = $start->copy()->addMonth();
       $period = 'COALESCE(billing_period, DATE(payment_date))';
+
+      $receiptNumber = $this->option('receipt');
+      if ($receiptNumber !== null && $receiptNumber !== '') {
+        // Print the exact source allocations without changing any invoice.
+        $lines = DB::table('invoice')
+          ->where('nomor', $receiptNumber)
+          ->whereRaw($period . ' >= ?', [$start->toDateString()])
+          ->whereRaw($period . ' < ?', [$end->toDateString()])
+          ->select('langganan_id', 'nama_layanan', 'bayar', 'harga')
+          ->get();
+        $this->line('--- NOTA ' . $receiptNumber . ' / ' . $start->format('Y-m') . ' ---');
+        if ($lines->isEmpty()) {
+          $this->warn('Tidak ditemukan detail nota untuk periode ini.');
+        } else {
+          foreach ($lines->groupBy('langganan_id') as $subscriptionId => $receiptLines) {
+            $subscription = DB::table('langganan')
+              ->where('id', $subscriptionId)
+              ->first(['harga', 'harga_pajak', 'status']);
+            $charge = $subscription
+              ? (int) $subscription->harga + (int) $subscription->harga_pajak
+              : null;
+            $this->line(
+              'Langganan #' . $subscriptionId
+              . ' | ' . ($receiptLines->first()->nama_layanan ?: '-')
+              . ' | detail=' . $receiptLines->count()
+              . ' | bayar nota=Rp ' . number_format($receiptLines->sum('bayar'), 0, ',', '.')
+              . ' | tarif sekarang=' . ($charge === null ? 'tidak ditemukan'
+                : 'Rp ' . number_format($charge, 0, ',', '.'))
+              . ' | status=' . ($subscription ? $subscription->status : 'tidak ditemukan')
+            );
+          }
+        }
+      }
 
       $paidAmounts = DB::table('invoice')
         ->select('langganan_id')
@@ -138,8 +171,8 @@ class SetClientStatus extends Command
       if ($this->option('preview')) {
         return $this->previewBillingStatus();
       }
-      if ($this->option('month') !== null) {
-        $this->error('--month hanya dapat digunakan bersama --preview.');
+      if ($this->option('month') !== null || $this->option('receipt') !== null) {
+        $this->error('--month dan --receipt hanya dapat digunakan bersama --preview.');
         return 1;
       }
       // Never execute the bulk router enable/disable routine from isolated tests.
