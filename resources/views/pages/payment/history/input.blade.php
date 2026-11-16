@@ -57,6 +57,15 @@
           <div class="row">
             <div class="col s12">
                 <div id="html-view-validations">
+                  @if ($errors->any())
+                    <div class="card-panel red lighten-5 red-text text-darken-3" role="alert">
+                      <ul>
+                        @foreach ($errors->all() as $error)
+                          <li>{{$error}}</li>
+                        @endforeach
+                      </ul>
+                    </div>
+                  @endif
                   <form class="formValidate" id="formValidate" action="{{route('payment_history.result')}}" method="POST">
                     @csrf
                     @method('POST')
