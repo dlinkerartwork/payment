@@ -142,6 +142,17 @@ tfoot{
                 
 
                         
+              <div class="card-panel" style="margin-bottom:20px;">
+                <h6>Rekonsiliasi Tanggal Penerimaan</h6>
+                <p><strong>Penerimaan tercatat:</strong> Rp {{number_format($confirmedCashTotal,0,',','.')}}
+                  ({{$confirmedDetailCount}} detail dengan <code>received_at</code>).</p>
+                <p><strong>Data historis (tanggal kas belum diketahui):</strong>
+                  Rp {{number_format($historicalFallbackTotal,0,',','.')}}
+                  ({{$historicalDetailCount}} detail yang ditemukan menggunakan <code>payment_date</code>).</p>
+                <p>Hanya <strong>Penerimaan tercatat</strong> yang dapat dibandingkan dengan laporan Penerimaan Kas
+                  untuk rentang tanggal dan petugas yang sama. Baris Total tabel di bawah tetap menunjukkan
+                  seluruh record hasil pencarian, termasuk data historis.</p>
+              </div>
               <table  id="page-length-option" class="display d-none"  >
                 <thead>
                   <tr>
@@ -175,14 +186,14 @@ tfoot{
                     <tr>
                       <td></td>
                       <td>{{$data->nomor ?: 'Tanpa nomor #'.$data->id}}</td>
-                      <td>{{$data->cust_id}}</td>
-                      <td>{{$data->nama_customer}} ({{$data->alias}})</td>
+                      <td>{{$data->cust_id ?: '-'}}</td>
+                      <td>{{$data->nama_customer ?: 'Customer tidak ditemukan'}} ({{$data->alias ?: '-'}})</td>
                       <td>{{$layananReceipt}} @if($receiptItems->count() > 1) ({{$receiptItems->count()}} detail) @endif</td>
                       <td>{{number_format($hargaReceipt,0,".",",")}}</td>
                       <td>{{number_format($bayarReceipt,0,".",",")}}</td>
                       <td>{{$receiptItems->pluck('received_at')->filter()->sort()->first() ?: 'Tidak tercatat (historis)'}}</td>
                       <td>{{$receiptItems->map(function ($item) { return \Carbon\Carbon::parse($item->billing_period ?: $item->payment_date)->format('m/Y'); })->unique()->implode(', ')}}</td>
-                      <td>{{$data->user_name}}</td>
+                      <td>{{$data->user_name ?: 'Petugas tidak ditemukan'}}</td>
                       <td>
                         @can('Payment History Update')
                           <a class="btn round box-shadow-1 px-2 waves-effect waves-light edit cyan"
