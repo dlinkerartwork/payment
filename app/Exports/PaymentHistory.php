@@ -54,12 +54,12 @@ class PaymentHistory implements FromView, WithStyles, WithTitle, ShouldAutoSize
     {
         $lastRow = max(1, 2 + $this->receipts->count());
 
-        $sheet->getStyle('A1:J1')->getAlignment()->applyFromArray([
+        $sheet->getStyle('A1:K1')->getAlignment()->applyFromArray([
             'horizontal' => Alignment::HORIZONTAL_CENTER,
             'vertical' => Alignment::VERTICAL_CENTER,
         ]);
 
-        $sheet->getStyle('A1:J' . $lastRow)->applyFromArray([
+        $sheet->getStyle('A1:K' . $lastRow)->applyFromArray([
             'borders' => [
                 'allBorders' => [
                     'borderStyle' => Border::BORDER_THIN,
@@ -68,7 +68,7 @@ class PaymentHistory implements FromView, WithStyles, WithTitle, ShouldAutoSize
             ],
         ]);
 
-        $sheet->getStyle('A1:J1')->getBorders()->getBottom()->setBorderStyle(Border::BORDER_THICK);
+        $sheet->getStyle('A1:K1')->getBorders()->getBottom()->setBorderStyle(Border::BORDER_THICK);
         $sheet->getStyle('G2:H' . $lastRow)->getNumberFormat()->setFormatCode('#,##0.00');
     }
 
