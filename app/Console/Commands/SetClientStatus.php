@@ -70,45 +70,57 @@ class SetClientStatus extends Command
           'langganan.harga_pajak', 'customer.nama AS nama_customer')
         ->orderBy('langganan.id')->get();
 
+      // Keep active and inactive subscriptions separate. Inactive historical
+      // subscriptions are not automatically collectible arrears.
+      $groups = [
+        'aktif' => ['paid' => 0, 'partial' => 0, 'unpaid' => 0,
+          'invalid' => 0, 'outstanding' => 0],
+        'tidak_aktif' => ['paid' => 0, 'partial' => 0, 'unpaid' => 0,
+          'invalid' => 0, 'outstanding' => 0],
+      ];
       $excluded = 0;
-      $paid = 0;
-      $partial = 0;
-      $unpaid = 0;
-      $invalid = 0;
-      $outstanding = 0;
       foreach ($subscriptions as $subscription) {
         if (strtoupper(trim((string) $subscription->nama_customer)) === 'NON AKTIF') {
           $excluded++;
           continue;
         }
+
+        $group = (int) $subscription->status === 1 ? 'aktif' : 'tidak_aktif';
         $charge = (int) $subscription->harga + (int) $subscription->harga_pajak;
         if ($charge <= 0) {
-          $invalid++;
-          $this->warn('Tarif tidak valid pada langganan #' . $subscription->id);
+          $groups[$group]['invalid']++;
+          $this->warn('Tarif tidak valid pada langganan #' . $subscription->id
+            . ' (status: ' . $group . ')');
           continue;
         }
+
         $received = (int) $paidAmounts->get($subscription->id, 0);
         if ($received >= $charge) {
-          $paid++;
+          $groups[$group]['paid']++;
         } elseif ($received > 0) {
-          $partial++;
-          $outstanding += $charge - $received;
+          $groups[$group]['partial']++;
+          $groups[$group]['outstanding'] += $charge - $received;
         } else {
-          $unpaid++;
-          $outstanding += $charge;
+          $groups[$group]['unpaid']++;
+          $groups[$group]['outstanding'] += $charge;
         }
       }
 
       $this->info('PREVIEW SAJA - tidak ada perubahan database atau MikroTik');
       $this->line('Periode tagihan: ' . $start->format('Y-m'));
-      $this->line('Langganan NON AKTIF dikecualikan: ' . $excluded);
-      $this->line('Langganan lunas: ' . $paid);
-      $this->line('Langganan bayar sebagian: ' . $partial);
-      $this->line('Langganan belum bayar: ' . $unpaid);
-      $this->line('Langganan tarif tidak valid: ' . $invalid);
-      $this->line('Total sisa tagihan: Rp ' . number_format($outstanding, 0, ',', '.'));
-      $this->warn('Cakupan: semua langganan, termasuk status tidak aktif.');
-      $this->warn('Ini bukan keputusan enable/disable: status router dan aturan layanan belum dinilai.');
+      $this->line('Langganan NON AKTIF dikecualikan (semua status): ' . $excluded);
+      foreach (['aktif' => 'AKTIF (status=1)', 'tidak_aktif' => 'TIDAK AKTIF (status selain 1)'] as $key => $label) {
+        $data = $groups[$key];
+        $this->line('--- ' . $label . ' ---');
+        $this->line('Lunas: ' . $data['paid']);
+        $this->line('Bayar sebagian: ' . $data['partial']);
+        $this->line('Belum bayar: ' . $data['unpaid']);
+        $this->line('Tarif tidak valid: ' . $data['invalid']);
+        $this->line('Sisa tagihan teoritis: Rp '
+          . number_format($data['outstanding'], 0, ',', '.'));
+      }
+      $this->warn('Sisa tagihan pada langganan tidak aktif bukan otomatis piutang.');
+      $this->warn('Preview tidak menentukan keputusan enable/disable MikroTik.');
       return 0;
     }
 
