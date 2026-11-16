@@ -94,8 +94,8 @@ class HistoryPaymentController extends Controller
         'invoice.nama_layanan','customer.cust_id','customer.nama as nama_customer',
         'customer.alias','invoice.harga','invoice.bayar','invoice.payment_date',
         'invoice.received_at','invoice.billing_period','users.name as user_name')
-      ->join('customer','customer.id','=','invoice.customer_id')
-      ->join('users','users.id','=','invoice.user_id')
+      ->leftJoin('customer','customer.id','=','invoice.customer_id')
+      ->leftJoin('users','users.id','=','invoice.user_id')
       ->whereRaw($receiptDate . ' >= ?', [$start_date->toDateTimeString()])
       ->whereRaw($receiptDate . ' <= ?', [$finish_date->toDateTimeString()]);
 
@@ -103,9 +103,27 @@ class HistoryPaymentController extends Controller
       $query->where('invoice.user_id', $filters['petugas']);
     }
     $invoice = $query->orderBy('invoice.id')->get();
+    // Actual recorded cash totals reconcile to Penerimaan Kas. The legacy
+    // fallback is useful for finding old invoices, but is not proof of when
+    // money was received and must not be added to the cash total.
+    $confirmedCashTotal = $invoice->filter(function ($line) {
+      return $line->received_at !== null;
+    })->sum('bayar');
+    $historicalFallbackTotal = $invoice->filter(function ($line) {
+      return $line->received_at === null;
+    })->sum('bayar');
+    $confirmedDetailCount = $invoice->filter(function ($line) {
+      return $line->received_at !== null;
+    })->count();
+    $historicalDetailCount = $invoice->filter(function ($line) {
+      return $line->received_at === null;
+    })->count();
+
     $petugas = $request->petugas;
     $receiptGroups = $this->receiptGroups($invoice);
-    return view('pages.payment.history.result_input', compact('pageConfigs', 'breadcrumbs', 'invoice', 'receiptGroups', 'start_date', 'finish_date', 'petugas'));
+    return view('pages.payment.history.result_input', compact('pageConfigs', 'breadcrumbs', 'invoice', 'receiptGroups',
+      'start_date', 'finish_date', 'petugas', 'confirmedCashTotal',
+      'historicalFallbackTotal', 'confirmedDetailCount', 'historicalDetailCount'));
   }
 
   
