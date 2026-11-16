@@ -115,6 +115,27 @@ class SetClientStatus extends Command
         ->groupBy('langganan_id')
         ->pluck('total_bayar', 'langganan_id');
 
+      // Reconstruct known payment availability at the scheduled day-6
+      // cutoff, 01:00 WIB. Historical invoice rows with NULL received_at
+      // cannot reliably be assigned to before or after this time.
+      $cutoff = $start->copy()->addDays(5)->setTime(1, 0, 0);
+      $knownAtCutoff = DB::table('invoice')
+        ->select('langganan_id')
+        ->selectRaw('COALESCE(SUM(bayar), 0) AS total_bayar')
+        ->whereRaw($period . ' >= ?', [$start->toDateString()])
+        ->whereRaw($period . ' < ?', [$end->toDateString()])
+        ->whereNotNull('received_at')
+        ->where('received_at', '<=', $cutoff->toDateTimeString())
+        ->groupBy('langganan_id')
+        ->pluck('total_bayar', 'langganan_id');
+
+      $unknownAtCutoff = DB::table('invoice')
+        ->select('langganan_id')
+        ->whereRaw($period . ' >= ?', [$start->toDateString()])
+        ->whereRaw($period . ' < ?', [$end->toDateString()])
+        ->whereNull('received_at')
+        ->distinct()->pluck('langganan_id')->flip();
+
       // Legacy day-6 activation checks invoice existence on calendar days 1-5,
       // without checking the sum paid against the subscription tariff.
       $legacyDetectedIds = DB::table('invoice')
@@ -140,6 +161,11 @@ class SetClientStatus extends Command
       $legacyPartialWouldEnable = 0;
       $legacyMissesPaid = 0;
       $legacyMatchesPaid = 0;
+      $cutoffKnownPaid = 0;
+      $cutoffKnownPartial = 0;
+      $cutoffKnownUnpaid = 0;
+      $cutoffUnknownHistory = 0;
+      $latePaidCount = 0;
       foreach ($subscriptions as $subscription) {
         if (strtoupper(trim((string) $subscription->nama_customer)) === 'NON AKTIF') {
           $excluded++;
@@ -157,6 +183,22 @@ class SetClientStatus extends Command
 
         $received = (int) $paidAmounts->get($subscription->id, 0);
         if ($group === 'aktif') {
+          if ($unknownAtCutoff->has($subscription->id)) {
+            // Unknown historical receipt dates make cutoff status uncertain.
+            $cutoffUnknownHistory++;
+          } else {
+            $knownAmount = (int) $knownAtCutoff->get($subscription->id, 0);
+            if ($knownAmount >= $charge) {
+              $cutoffKnownPaid++;
+            } elseif ($knownAmount > 0) {
+              $cutoffKnownPartial++;
+            } else {
+              $cutoffKnownUnpaid++;
+            }
+            if ($knownAmount < $charge && $received >= $charge) {
+              $latePaidCount++;
+            }
+          }
           $legacyDetected = $legacyDetectedIds->has($subscription->id);
           if ($legacyDetected && $received < $charge) {
             $legacyPartialWouldEnable++;
@@ -190,6 +232,14 @@ class SetClientStatus extends Command
         $this->line('Sisa tagihan teoritis: Rp '
           . number_format($data['outstanding'], 0, ',', '.'));
       }
+      $this->line('--- KETERSEDIAAN PEMBAYARAN PADA CRON TANGGAL 6 ---');
+      $this->line('Batas waktu: ' . $cutoff->format('Y-m-d H:i:s') . ' WIB');
+      $this->line('Diketahui lunas sebelum/saat cutoff: ' . $cutoffKnownPaid);
+      $this->line('Diketahui bayar sebagian saat cutoff: ' . $cutoffKnownPartial);
+      $this->line('Belum ada pembayaran tercatat saat cutoff: ' . $cutoffKnownUnpaid);
+      $this->line('Tidak pasti (invoice historis tanpa received_at): ' . $cutoffUnknownHistory);
+      $this->line('Baru diketahui lunas setelah cutoff: ' . $latePaidCount);
+      $this->warn('Audit waktu menggunakan received_at tersimpan; tidak merekonstruksi perubahan atau penghapusan invoice di masa lalu.');
       $this->line('--- PERBANDINGAN FILTER CRON LAMA (langganan aktif, tarif valid) ---');
       $this->line('Lunas dan terdeteksi tanggal 1-5: ' . $legacyMatchesPaid);
       $this->line('Belum lunas tetapi terdeteksi tanggal 1-5: ' . $legacyPartialWouldEnable);
