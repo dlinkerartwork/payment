@@ -17,17 +17,22 @@ class PaymentCheck extends Command
     private function billingPlan(Carbon $start)
     {
         $end = $start->copy()->addMonth();
+        $cutoff = $start->copy()->day(16)->setTime(1, 0, 0);
         $period = 'COALESCE(billing_period, DATE(payment_date))';
 
-        // Aggregation is per subscription, NOT per receipt or customer.
-        // Prepaid and installments are both allocated to their billing month.
+        // Period and actual receipt date are different concepts. Count only
+        // known cash received BEFORE the 16th at 01:00 WIB. Historical rows
+        // without received_at cannot prove cash timing: protect from isolir.
         $paidAmounts = DB::table('invoice')
             ->select('langganan_id')
-            ->selectRaw('COALESCE(SUM(bayar), 0) AS total_bayar')
+            ->selectRaw('COALESCE(SUM(CASE WHEN received_at < ? THEN bayar ELSE 0 END), 0) AS known_bayar',
+                [$cutoff->toDateTimeString()])
+            ->selectRaw('COALESCE(SUM(CASE WHEN received_at IS NULL THEN 1 ELSE 0 END), 0) AS unknown_rows')
             ->whereRaw($period . ' >= ?', [$start->toDateString()])
             ->whereRaw($period . ' < ?', [$end->toDateString()])
             ->groupBy('langganan_id')
-            ->pluck('total_bayar', 'langganan_id');
+            ->get()
+            ->keyBy('langganan_id');
 
         // Only currently active subscriptions can be isolated. The check
         // deliberately includes subscriptions with NO invoice at all.
@@ -43,7 +48,7 @@ class PaymentCheck extends Command
             ->get();
 
         $counts = ['paid' => 0, 'partial' => 0, 'unpaid' => 0,
-            'invalid' => 0, 'excluded' => 0, 'missing_router_data' => 0];
+            'invalid' => 0, 'excluded' => 0, 'uncertain' => 0, 'missing_router_data' => 0];
         $outstanding = 0;
         $targets = [];
 
@@ -54,8 +59,16 @@ class PaymentCheck extends Command
             }
 
             $charge = (int) $subscription->harga + (int) $subscription->harga_pajak;
-            $received = (int) $paidAmounts->get($subscription->id, 0);
+            $allocation = $paidAmounts->get($subscription->id);
+            $received = $allocation ? (int) $allocation->known_bayar : 0;
+            $unknownRows = $allocation ? (int) $allocation->unknown_rows : 0;
             $decision = BillingStatusDecision::forDay16($charge, $received);
+            if ($unknownRows > 0 && $decision !== 'paid' && $decision !== 'invalid') {
+                // A legacy invoice could have been paid before cutoff.
+                // Never isolate an uncertain historical subscription.
+                $counts['uncertain']++;
+                continue;
+            }
             $counts[$decision]++;
 
             if ($decision === 'invalid') {
@@ -139,14 +152,16 @@ class PaymentCheck extends Command
         list($counts, $outstanding, $targets) = $this->billingPlan($start);
         $this->info(($this->option('preview') ? 'PREVIEW SAJA' : 'EKSEKUSI DISETUJUI')
             . ' - periode ' . $start->format('Y-m'));
+        $this->line('Batas waktu kas: ' . $start->copy()->day(16)->setTime(1, 0, 0)->format('Y-m-d H:i:s') . ' WIB (eksklusif)');
         $this->line('Customer NON AKTIF dikecualikan: ' . $counts['excluded']);
         $this->line('Langganan aktif lunas (tetap online): ' . $counts['paid']);
         $this->line('Langganan aktif cicilan/belum lunas: ' . $counts['partial']);
         $this->line('Langganan aktif belum bayar sama sekali: ' . $counts['unpaid']);
+        $this->line('Historis received_at tidak pasti (dilewati): ' . $counts['uncertain']);
         $this->line('Tarif tidak valid (dilewati): ' . $counts['invalid']);
         $this->line('Target tidak lengkap (dilewati): ' . $counts['missing_router_data']);
         $this->line('Kandidat isolir: ' . count($targets));
-        $this->line('Total sisa tagihan teoritis: Rp ' . number_format($outstanding, 0, ',', '.'));
+        $this->line('Sisa tagihan diketahui sebelum cutoff (tidak termasuk histori tidak pasti): Rp ' . number_format($outstanding, 0, ',', '.'));
 
         if ($this->option('preview')) {
             $this->warn('Tidak ada perubahan MikroTik maupun database. Status/router aktual belum diverifikasi.');
