@@ -352,7 +352,7 @@ class SetClientStatus extends Command
       foreach ($groups as $serviceName => $rows) {
         try {
           $this->line((new Mikromon())->setMikrotik(collect($rows), $serviceName, 1));
-        } catch (\\Exception $e) {
+        } catch (\Exception $e) {
           $this->error('Aktivasi layanan gagal: ' . $serviceName . ': ' . $e->getMessage());
           return 1;
         }
