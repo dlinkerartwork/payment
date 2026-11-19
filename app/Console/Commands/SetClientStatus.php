@@ -22,7 +22,7 @@ class SetClientStatus extends Command
      *
      * @var string
      */
-    protected $signature = 'setstatus:cron {--preview : Simulasi perhitungan bulan tagihan tanpa mengubah MikroTik} {--month= : Bulan simulasi YYYY-MM, hanya untuk preview} {--receipt= : Periksa alokasi nomor nota dalam preview}';
+    protected $signature = 'setstatus:cron {--preview : Simulasi perhitungan bulan tagihan tanpa mengubah MikroTik} {--month= : Bulan simulasi YYYY-MM, hanya untuk preview} {--receipt= : Periksa alokasi nomor nota dalam preview} {--risk-details : Tampilkan ID langganan yang terdeteksi cron lama tetapi belum lunas}';
 
     /**
      * The console command description.
@@ -166,6 +166,7 @@ class SetClientStatus extends Command
       $cutoffKnownUnpaid = 0;
       $cutoffUnknownHistory = 0;
       $latePaidCount = 0;
+      $riskRows = [];
       foreach ($subscriptions as $subscription) {
         if (strtoupper(trim((string) $subscription->nama_customer)) === 'NON AKTIF') {
           $excluded++;
@@ -202,6 +203,14 @@ class SetClientStatus extends Command
           $legacyDetected = $legacyDetectedIds->has($subscription->id);
           if ($legacyDetected && $received < $charge) {
             $legacyPartialWouldEnable++;
+            if ($this->option('risk-details')) {
+              $riskRows[] = [
+                'id' => $subscription->id,
+                'charge' => $charge,
+                'received' => $received,
+                'unknown_history' => $unknownAtCutoff->has($subscription->id),
+              ];
+            }
           } elseif (!$legacyDetected && $received >= $charge) {
             $legacyMissesPaid++;
           } elseif ($legacyDetected && $received >= $charge) {
@@ -252,6 +261,18 @@ class SetClientStatus extends Command
       $this->line('Lunas dan terdeteksi tanggal 1-5: ' . $legacyMatchesPaid);
       $this->line('Belum lunas tetapi terdeteksi tanggal 1-5: ' . $legacyPartialWouldEnable);
       $this->line('Lunas tetapi tidak terdeteksi tanggal 1-5: ' . $legacyMissesPaid);
+      if ($this->option('risk-details')) {
+        $this->line('--- DETAIL RISIKO ENABLE SEBELUM LUNAS (maksimal 25) ---');
+        foreach (array_slice($riskRows, 0, 25) as $risk) {
+          $this->line('Langganan #' . $risk['id']
+            . ' | tarif=Rp ' . number_format($risk['charge'], 0, ',', '.')
+            . ' | pembayaran periode=Rp ' . number_format($risk['received'], 0, ',', '.')
+            . ' | kekurangan=Rp ' . number_format($risk['charge'] - $risk['received'], 0, ',', '.')
+            . ' | riwayat received_at kosong=' . ($risk['unknown_history'] ? 'YA' : 'TIDAK'));
+        }
+        $this->line('Total kandidat: ' . count($riskRows));
+        $this->warn('Ini membandingkan invoice saat ini dengan filter cron lama, bukan bukti layanan pernah diaktifkan.');
+      }
       $this->warn('Angka ini hanya audit kecocokan query, bukan keputusan router atau daftar tindakan.');
       $this->warn('Invoice tanggal 1-5 belum tentu berarti pembayaran lunas.');
       $this->warn('Sisa tagihan pada langganan tidak aktif bukan otomatis piutang.');
@@ -264,8 +285,9 @@ class SetClientStatus extends Command
       if ($this->option('preview')) {
         return $this->previewBillingStatus();
       }
-      if ($this->option('month') !== null || $this->option('receipt') !== null) {
-        $this->error('--month dan --receipt hanya dapat digunakan bersama --preview.');
+      if ($this->option('month') !== null || $this->option('receipt') !== null
+          || $this->option('risk-details')) {
+        $this->error('--month, --receipt dan --risk-details hanya dapat digunakan bersama --preview.');
         return 1;
       }
       // Never execute the bulk router enable/disable routine from isolated tests.
