@@ -169,4 +169,67 @@ class BillingCronSelectionTest extends TestCase
         }, $targets));
         $this->assertSame(1, (int) DB::table('langganan')->where('id', 1)->value('status'));
     }
+    public function testDaySixteenReceiptCutoffExcludesExactAndLaterPayments()
+    {
+        $this->subscription(1, 1);
+        $this->payment(1, 111000, '2026-12-16 00:59:59');
+        $this->subscription(2, 1);
+        $this->payment(2, 111000, '2026-12-16 01:00:00');
+        $this->subscription(3, 1);
+        $this->payment(3, 111000, '2026-12-16 01:01:00');
+        $this->subscription(4, 1);
+        $this->payment(4, 111000, '2026-12-15 23:59:59');
+
+        list($counts, $outstanding, $targets) = $this->callPrivate(
+            new PaymentCheck(), 'billingPlan', '2026-12'
+        );
+
+        $this->assertSame(2, $counts['paid']);
+        $this->assertSame(2, $counts['unpaid']);
+        $this->assertSame(222000, $outstanding);
+        $this->assertSame([2, 3], array_map(function ($item) {
+            return (int) $item->id;
+        }, $targets));
+    }
+
+    public function testDaySixteenQuarantinesUnknownHistoricalReceiptWithoutIsolation()
+    {
+        $this->subscription(1, 1);
+        $this->payment(1, 50000, null);
+        $this->subscription(2, 1);
+        $this->payment(2, 111000, null);
+        $this->subscription(3, 1);
+        // No invoice: eligible for isolation.
+        $this->subscription(4, 1);
+        $this->payment(4, 111000, '2026-11-16 12:00:00');
+        $this->payment(4, 4000, null);
+
+        list($counts, $outstanding, $targets) = $this->callPrivate(
+            new PaymentCheck(), 'billingPlan', '2026-12'
+        );
+
+        $this->assertSame(2, $counts['uncertain']);
+        $this->assertSame(1, $counts['paid']);
+        $this->assertSame(1, $counts['unpaid']);
+        $this->assertSame(111000, $outstanding);
+        $this->assertSame([3], array_map(function ($item) {
+            return (int) $item->id;
+        }, $targets));
+    }
+
+    public function testDaySixBoundaryUsesDaysOneThroughFiveOnly()
+    {
+        $this->subscription(1);
+        $this->payment(1, 4000, '2026-12-05 23:59:59');
+        $this->subscription(2);
+        $this->payment(2, 4000, '2026-12-06 00:00:00');
+
+        $selected = $this->callPrivate(
+            new SetClientStatus(), 'daySixActivationCandidates', '2026-12'
+        );
+
+        $this->assertSame([1], $selected->pluck('langganan_id')
+            ->map(function ($id) { return (int) $id; })->all());
+    }
+
 }
