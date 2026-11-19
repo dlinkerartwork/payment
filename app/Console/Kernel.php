@@ -38,8 +38,8 @@ class Kernel extends ConsoleKernel
 	->monthlyOn(6, '01:00')
         ->sendOutputTo('cron_06.txt');
 
-        // Setiap tanggal 16 set offline yg belum lunas
-	$schedule->command('payment:check')
+        // Tanggal 16: audit saja sampai eksekusi router disetujui setelah uji.
+	$schedule->command('payment:check --preview')
 	->withoutOverlapping()
         ->timezone('Asia/Jakarta')
         // ->everyMinute()  
