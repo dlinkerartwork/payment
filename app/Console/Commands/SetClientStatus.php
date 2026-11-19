@@ -228,6 +228,10 @@ class SetClientStatus extends Command
         }
       }
 
+      $activationCandidates = $this->daySixActivationCandidates($start);
+      $this->line('Calon aktivasi tanggal 6 (status saat ini bukan 1, ada invoice tanggal 1-5): '
+        . $activationCandidates->count());
+      $this->warn('Calon aktivasi dihitung memakai status sekarang, bukan rekonstruksi status historis.');
       $this->info('PREVIEW SAJA - tidak ada perubahan database atau MikroTik');
       $this->line('Periode tagihan: ' . $start->format('Y-m'));
       $this->line('Langganan NON AKTIF dikecualikan (semua status): ' . $excluded);
@@ -309,11 +313,10 @@ class SetClientStatus extends Command
      * Day 6 only enables eligible subscriptions. Do not bulk-disable other
      * services; unpaid subscriptions get a separate review on day 16.
      */
-    private function activatePaidEarlyMonth()
+    private function daySixActivationCandidates(Carbon $start)
     {
-      $start = Carbon::now('Asia/Jakarta')->startOfMonth();
       $afterFifth = $start->copy()->addDays(5);
-      $candidates = DB::table('langganan')
+      return DB::table('langganan')
         ->join('customer', 'customer.id', '=', 'langganan.customer_id')
         ->join('layanan', 'layanan.id', '=', 'langganan.layanan_id')
         ->where('langganan.status', '<>', 1)
@@ -329,6 +332,13 @@ class SetClientStatus extends Command
           'langganan.username', 'customer.cust_id', 'layanan.nama AS nama_layanan')
         ->orderBy('langganan.id')
         ->get();
+
+    }
+
+    private function activatePaidEarlyMonth()
+    {
+      $start = Carbon::now('Asia/Jakarta')->startOfMonth();
+      $candidates = $this->daySixActivationCandidates($start);
 
       $groups = [];
       $skipped = 0;
