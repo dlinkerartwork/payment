@@ -270,6 +270,31 @@ class SetClientStatus extends Command
             . ' | kekurangan=Rp ' . number_format($risk['charge'] - $risk['received'], 0, ',', '.')
             . ' | riwayat received_at kosong=' . ($risk['unknown_history'] ? 'YA' : 'TIDAK'));
         }
+        foreach (array_slice($riskRows, 0, 25) as $risk) {
+          $this->line('--- INVOICE LANGGANAN #' . $risk['id'] . ' ---');
+          $invoiceLines = DB::table('invoice')
+            ->where('langganan_id', $risk['id'])
+            ->where(function ($query) use ($period, $start, $end) {
+              $query->where(function ($q) use ($period, $start, $end) {
+                $q->whereRaw($period . ' >= ?', [$start->toDateString()])
+                  ->whereRaw($period . ' < ?', [$end->toDateString()]);
+              })->orWhere(function ($q) use ($start) {
+                $q->where('payment_date', '>=', $start->toDateTimeString())
+                  ->where('payment_date', '<', $start->copy()->addDays(5)->toDateTimeString());
+              });
+            })
+            ->orderBy('payment_date')
+            ->orderBy('id')
+            ->get(['id', 'nomor', 'billing_period', 'payment_date', 'received_at', 'bayar']);
+          foreach ($invoiceLines as $line) {
+            $this->line('invoice_id=' . $line->id
+              . ' | nota=' . ($line->nomor === null ? 'NULL' : $line->nomor)
+              . ' | billing_period=' . ($line->billing_period ?: 'NULL')
+              . ' | payment_date=' . ($line->payment_date ?: 'NULL')
+              . ' | received_at=' . ($line->received_at ?: 'NULL')
+              . ' | bayar=Rp ' . number_format($line->bayar, 0, ',', '.'));
+          }
+        }
         $this->line('Total kandidat: ' . count($riskRows));
         $this->warn('Ini membandingkan invoice saat ini dengan filter cron lama, bukan bukti layanan pernah diaktifkan.');
       }
