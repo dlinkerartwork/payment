@@ -165,6 +165,9 @@ class PaymentCheck extends Command
             if ($sameCustomerSubs > 1) {
                 $flags[] = 'CUST_ID_DIPAKAI_BEBERAPA_LANGGANAN';
             }
+            if (stripos((string) $subscription->nama_customer, 'NON ISOLIR') !== false) {
+                $flags[] = 'NAMA_NON_ISOLIR_PERLU_ATURAN_KHUSUS';
+            }
             if ($known >= $charge) {
                 $flags[] = 'LUNAS_PERIKSA_KONSISTENSI';
             }
