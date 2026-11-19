@@ -10,10 +10,7 @@ use Illuminate\Support\Facades\DB;
 
 class PaymentCheck extends Command
 {
-    protected $signature = 'payment:check
-        {--preview : Hitung keputusan tanggal 16 tanpa perubahan database atau MikroTik}
-        {--month= : Periode YYYY-MM untuk preview saja}
-        {--apply : Jalankan isolir tanggal 16 secara eksplisit (dilarang pada local/payment_test)}';
+    protected $signature = 'payment:check {--preview : Audit tanpa perubahan MikroTik} {--month= : Periode YYYY-MM untuk preview} {--apply : Isolir eksplisit tanggal 16 (production saja)}';
 
     protected $description = 'Audit pembayaran bulan berjalan untuk pemeriksaan tanggal 16';
 
