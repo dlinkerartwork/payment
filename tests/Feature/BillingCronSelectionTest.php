@@ -6,6 +6,7 @@ use App\Console\Commands\PaymentCheck;
 use App\Console\Commands\SetClientStatus;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Database\Schema\Blueprint;
 use ReflectionMethod;
@@ -230,6 +231,40 @@ class BillingCronSelectionTest extends TestCase
 
         $this->assertSame([1], $selected->pluck('langganan_id')
             ->map(function ($id) { return (int) $id; })->all());
+    }
+
+    public function testReadOnlyAuditShowsCandidateAmountsAndLateReceipts()
+    {
+        $this->subscription(1, 1);
+        $this->payment(1, 4000, '2026-12-03 10:00:00');
+        $this->payment(1, 100000, '2026-12-16 01:10:00');
+
+        $this->subscription(2, 1); // No invoice, still eligible
+        $this->subscription(3, 1);
+        $this->payment(3, 111000, '2026-12-10 10:00:00');
+        $this->subscription(4, 1, 'NON AKTIF');
+
+        $beforeStatus = DB::table('langganan')->orderBy('id')->pluck('status')->all();
+        $beforeCount = DB::table('invoice')->count();
+
+        $exit = Artisan::call('payment:check', [
+            '--preview' => true,
+            '--month' => '2026-12',
+            '--audit-details' => true,
+        ]);
+        $output = Artisan::output();
+
+        $this->assertSame(0, $exit);
+        $this->assertStringContainsString('Kandidat isolir: 2', $output);
+        $this->assertStringContainsString('Langganan #1 | layanan=FTTH', $output);
+        $this->assertStringContainsString('kas_setelah_cutoff=Rp 100.000', $output);
+        $this->assertStringContainsString('PEMBAYARAN_SETELAH_CUTOFF', $output);
+        $this->assertStringContainsString('Langganan #2 | layanan=FTTH', $output);
+        $this->assertStringContainsString('Total kandidat yang diaudit: 2', $output);
+        $this->assertStringNotContainsString('Langganan #3 | layanan=FTTH', $output);
+        $this->assertStringNotContainsString('Langganan #4 | layanan=FTTH', $output);
+        $this->assertSame($beforeStatus, DB::table('langganan')->orderBy('id')->pluck('status')->all());
+        $this->assertSame($beforeCount, DB::table('invoice')->count());
     }
 
 }
