@@ -108,6 +108,11 @@ class PaymentCheck extends Command
             return 1;
         }
 
+        if ($this->option('apply')) {
+            $this->error('EKSEKUSI ROUTER DIKUNCI: identitas router belum diverifikasi. Hanya --preview diizinkan.');
+            return 1;
+        }
+
         // Fail closed before querying subscriptions or contacting routers.
         if ($this->option('apply')) {
             if (!app()->environment('production')
