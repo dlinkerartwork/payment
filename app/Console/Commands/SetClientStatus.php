@@ -412,6 +412,10 @@ class SetClientStatus extends Command
         $this->warn('DIBLOKIR: jalankan --preview untuk audit. Eksekusi router membutuhkan --apply.');
         return 1;
       }
+      if ($this->option('apply')) {
+        $this->error('EKSEKUSI ROUTER DIKUNCI: identitas router belum diverifikasi. Hanya --preview diizinkan.');
+        return 1;
+      }
       if (!app()->environment('production')
           || DB::connection()->getDatabaseName() === 'payment_test') {
         $this->error('--apply hanya diizinkan pada environment production selain payment_test.');
