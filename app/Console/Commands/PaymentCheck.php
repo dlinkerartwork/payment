@@ -65,8 +65,10 @@ class PaymentCheck extends Command
                 $this->warn('Tarif tidak valid, tidak akan diubah: langganan #' . $subscription->id);
                 continue;
             }
-            if ($decision === 'paid') {
-                continue; // Keep fully paid services online.
+            if (!BillingStatusDecision::shouldDisable(
+                $subscription->status, $subscription->nama_customer, $charge, $received
+            )) {
+                continue; // Paid, exempt or inactive: never write to router.
             }
 
             $outstanding += $charge - $received;
