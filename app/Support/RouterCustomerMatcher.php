@@ -3,7 +3,7 @@
 namespace App\Support;
 
 /**
- * Prevents matching customer ID 00499 inside 100499 or 004990.
+ * Prevents matching customer ID 00499 inside 100499, 004990, or A00499.
  * Only full numeric tokens in router comments are accepted.
  */
 class RouterCustomerMatcher
@@ -16,7 +16,7 @@ class RouterCustomerMatcher
         }
 
         return preg_match(
-            '/(?<![0-9])' . preg_quote($id, '/') . '(?![0-9])/',
+            '/(?<![A-Za-z0-9])' . preg_quote($id, '/') . '(?![A-Za-z0-9])/',
             (string) $comment
         ) === 1;
     }
