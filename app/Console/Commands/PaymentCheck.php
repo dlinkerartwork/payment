@@ -2,202 +2,166 @@
 
 namespace App\Console\Commands;
 
-use Illuminate\Console\Command;
-use App\Models\Customer;
-use App\Models\Invoice;
-use App\Models\Langganan;
-use App\Models\Layanan;
 use App\Mikromon;
-use Illuminate\Support\Str;
-use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Validator;
-use laravelcollective\remote;
-use Illuminate\Support\Facades\DB;
+use App\Support\BillingStatusDecision;
 use Carbon\Carbon;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 
 class PaymentCheck extends Command
 {
-    /**
-     * The name and signature of the console command.
-     *
-     * @var string
-     */
-    protected $signature = 'payment:check {--preview : Periksa status tagihan tanpa perubahan database atau MikroTik}';
+    protected $signature = 'payment:check
+        {--preview : Hitung keputusan tanggal 16 tanpa perubahan database atau MikroTik}
+        {--month= : Periode YYYY-MM untuk preview saja}
+        {--apply : Jalankan isolir tanggal 16 secara eksplisit (dilarang pada local/payment_test)}';
 
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
-    protected $description = 'Command description';
+    protected $description = 'Audit pembayaran bulan berjalan untuk pemeriksaan tanggal 16';
 
-    /**
-     * Create a new command instance.
-     *
-     * @return void
-     */
-    public function __construct()
+    private function billingPlan(Carbon $start)
     {
-        parent::__construct();
-    }
+        $end = $start->copy()->addMonth();
+        $period = 'COALESCE(billing_period, DATE(payment_date))';
 
-    /**
-     * Execute the console command.
-     *
-     * @return int
-     */
-    /**
-     * Read-only preview based on each subscription's billing allocation.
-     * Works with prepaid across years and installments; never contacts MikroTik.
-     */
-    // The special NON AKTIF customer is exempt from recurring billing and router automation.
-    private function isNonAktifCustomer($name)
-    {
-        return strtoupper(trim((string) $name)) === 'NON AKTIF';
-    }
-
-    private function previewPaymentStatus()
-    {
-        $periodStart = Carbon::now('Asia/Jakarta')->startOfMonth();
-        $periodEnd = $periodStart->copy()->addMonth();
-        $periodExpression = 'COALESCE(billing_period, DATE(payment_date))';
-
-        $payments = DB::table('invoice')
+        // Aggregation is per subscription, NOT per receipt or customer.
+        // Prepaid and installments are both allocated to their billing month.
+        $paidAmounts = DB::table('invoice')
             ->select('langganan_id')
-            ->selectRaw('COALESCE(SUM(bayar),0) AS total_bayar')
-            ->whereRaw($periodExpression . ' >= ?', [$periodStart->toDateString()])
-            ->whereRaw($periodExpression . ' < ?', [$periodEnd->toDateString()])
+            ->selectRaw('COALESCE(SUM(bayar), 0) AS total_bayar')
+            ->whereRaw($period . ' >= ?', [$start->toDateString()])
+            ->whereRaw($period . ' < ?', [$end->toDateString()])
             ->groupBy('langganan_id')
             ->pluck('total_bayar', 'langganan_id');
 
-        $active = Langganan::where('langganan.status', 1)
+        // Only currently active subscriptions can be isolated. The check
+        // deliberately includes subscriptions with NO invoice at all.
+        $subscriptions = DB::table('langganan')
             ->leftJoin('customer', 'customer.id', '=', 'langganan.customer_id')
-            ->select('langganan.id', 'langganan.customer_id',
-                'langganan.harga', 'langganan.harga_pajak',
-                'customer.nama as nama_customer')
-            ->orderBy('langganan.id')->get();
+            ->leftJoin('layanan', 'layanan.id', '=', 'langganan.layanan_id')
+            ->where('langganan.status', 1)
+            ->select('langganan.id', 'langganan.status', 'langganan.harga',
+                'langganan.harga_pajak', 'langganan.layanan_id',
+                'langganan.username', 'customer.nama AS nama_customer',
+                'customer.cust_id', 'layanan.nama AS nama_layanan')
+            ->orderBy('langganan.id')
+            ->get();
 
-        $unpaid = 0;
-        $partial = 0;
-        $paid = 0;
-        $totalOutstanding = 0;
-        $nonAktifCount = 0;
-        foreach ($active as $subscription) {
-            if ($this->isNonAktifCustomer($subscription->nama_customer)) {
-                $nonAktifCount++;
+        $counts = ['paid' => 0, 'partial' => 0, 'unpaid' => 0,
+            'invalid' => 0, 'excluded' => 0, 'missing_router_data' => 0];
+        $outstanding = 0;
+        $targets = [];
+
+        foreach ($subscriptions as $subscription) {
+            if (strtoupper(trim((string) $subscription->nama_customer)) === 'NON AKTIF') {
+                $counts['excluded']++;
                 continue;
             }
+
             $charge = (int) $subscription->harga + (int) $subscription->harga_pajak;
-            $receivedForPeriod = (int) $payments->get($subscription->id, 0);
-            if ($charge <= 0) {
-                $this->warn('Tarif tidak valid pada langganan #' . $subscription->id);
+            $received = (int) $paidAmounts->get($subscription->id, 0);
+            $decision = BillingStatusDecision::forDay16($charge, $received);
+            $counts[$decision]++;
+
+            if ($decision === 'invalid') {
+                $this->warn('Tarif tidak valid, tidak akan diubah: langganan #' . $subscription->id);
                 continue;
             }
-            if ($receivedForPeriod >= $charge) {
-                $paid++;
+            if ($decision === 'paid') {
+                continue; // Keep fully paid services online.
+            }
+
+            $outstanding += $charge - $received;
+
+            // Do not attempt router writes for incomplete/unrecognized targets.
+            $name = (string) $subscription->nama_layanan;
+            $supported = stripos($name, 'FTTH') !== false
+                || stripos($name, 'PPPOE') !== false
+                || stripos($name, 'HOTSPOT') !== false;
+            $hotspotUserMissing = stripos($name, 'HOTSPOT') !== false
+                && stripos($name, 'BINDING') === false
+                && trim((string) $subscription->username) === '';
+            if (!$supported || !$subscription->cust_id || $hotspotUserMissing) {
+                $counts['missing_router_data']++;
+                $this->warn('Target router tidak lengkap/dikenal, dilewati: langganan #' . $subscription->id);
                 continue;
             }
-            $totalOutstanding += $charge - $receivedForPeriod;
-            if ($receivedForPeriod > 0) {
-                $partial++;
-            } else {
-                $unpaid++;
-            }
+
+            $targets[] = $subscription;
         }
 
-        $this->info('PREVIEW SAJA - tidak mengubah status atau MikroTik');
-        $this->line('Periode tagihan: ' . $periodStart->format('Y-m'));
-        $this->line('Langganan dikecualikan (customer NON AKTIF): ' . $nonAktifCount);
-        $this->line('Langganan aktif lunas: ' . $paid);
-        $this->line('Langganan aktif cicilan/belum lunas: ' . $partial);
-        $this->line('Langganan aktif belum bayar: ' . $unpaid);
-        $this->line('Total sisa tagihan: Rp ' . number_format($totalOutstanding, 0, ',', '.'));
-        $this->warn('Perkiraan saja: selain NON AKTIF, aturan pengecualian layanan lain dan status historis belum diperhitungkan.');
-        return 0;
+        return [$counts, $outstanding, $targets];
     }
 
     public function handle()
     {
-        // Preview is always read-only; local test DB is never allowed to
-        // execute the legacy MikroTik changes from this command.
-        if ($this->option('preview')) {
-            return $this->previewPaymentStatus();
-        }
-        if (app()->environment('local')
-            && DB::connection()->getDatabaseName() === 'payment_test') {
-            $this->warn('payment:check tanpa --preview diblokir pada payment_test.');
+        if ($this->option('preview') && $this->option('apply')) {
+            $this->error('--preview dan --apply tidak boleh dipakai bersamaan.');
             return 1;
         }
-        $customer = Customer::all();
-        $langganan = Langganan::with('customer')->get();
-        $layanan = Layanan::all();
-        $res = "";
-        $ftth = [];
-        $pppoe = [];
-        $hotspot = [];
-        $binding = [];
 
-         
-        foreach($langganan->where('status','=',1) as $lgg)
-        {
-            if ($lgg->customer && $this->isNonAktifCustomer($lgg->customer->nama)) {
-                continue;
+        $month = $this->option('month');
+        if ($month !== null && !$this->option('preview')) {
+            $this->error('--month hanya untuk --preview.');
+            return 1;
+        }
+
+        if (!$this->option('preview') && !$this->option('apply')) {
+            $this->warn('DIBLOKIR: gunakan --preview untuk audit. --apply memerlukan persetujuan dan pengujian router.');
+            return 1;
+        }
+
+        // Fail closed before querying subscriptions or contacting routers.
+        if ($this->option('apply')) {
+            if (app()->environment('local')
+                || DB::connection()->getDatabaseName() === 'payment_test') {
+                $this->error('--apply dilarang pada local/payment_test.');
+                return 1;
             }
-                
-            $jumlah = 0;
-            $first_day = Carbon::create(date("Y"),date("m"), 1, 00,00,00);
-            $last_day = Carbon::create(date("Y"),date("m"), 15, 23,59,59);
-            
-            foreach ($lgg->invoice->where('payment_date','>=', $first_day)->where('payment_date','<=',$last_day)->where('langganan_id','=',$lgg->id) as $invoice){
-                $jumlah += $invoice->bayar;
-            }
-            $tagihan = $lgg->harga+$lgg->harga_pajak;
-            if ($jumlah < $lgg->harga+$lgg->harga_pajak){
-                // echo "jumlah: ".$jumlah." tagihan: ".($lgg->harga+$lgg->harga_pajak)."\n";
-                $lgn = Langganan::with('layanan','invoice','customer')
-                ->join('invoice','invoice.langganan_id','=','langganan.id')
-                ->where('invoice.payment_date','>=', $first_day)->where('invoice.payment_date','<=',$last_day)
-                ->where('langganan.id','=',$lgg->id)
-                ->get();
-                
-                    
-                if(count($lgn)>0)
-                {
-                    // return dd($lgn);
-                    $lg = Langganan::select('langganan.id as langganan_id', 'layanan.nama as nama_layanan', 'langganan.layanan_id', 'customer.cust_id','langganan.username')
-                        ->distinct()
-                        ->join('customer','customer.id','=','langganan.customer_id')
-                        ->join('layanan','layanan.id','langganan.layanan_id')
-                        ->where('langganan.id','=',$lgg->id)
-                        ->orderby('customer.id','ASC')
-                        ->get();
-                    foreach($lg as $l){
-                        if(Str::contains($l->nama_layanan,"FTTH")){
-                            array_push($ftth,$l);
-                        }else if(Str::contains($l->nama_layanan,"PPPOE")){
-                            array_push($pppoe,$l);
-                        }else if(Str::contains($l->nama_layanan,"HOTSPOT")){
-                            if(Str::contains($l->nama_layanan,"BINDING")){
-                                array_push($binding,$l);
-                            }else{
-                                array_push($hotspot,$l);
-                            }
-                        }
-                    }
-                } 
+            if (Carbon::now('Asia/Jakarta')->day !== 16) {
+                $this->error('--apply hanya boleh pada tanggal 16 WIB.');
+                return 1;
             }
         }
-            
-        // Set Offline yang belum lunas
-        $mikroftth=New Mikromon();
-        $res.=$mikroftth->setMikrotik($ftth,"FTTH",0);
-        $mikropppoe=New Mikromon();
-        $res.=$mikropppoe->setMikrotik($pppoe,"PPPOE",0);
-        $mikrobinding=New Mikromon();
-        $res.=$mikrobinding->setMikrotik($binding,"HOTSPOT BINDING",0);
-        $mikrohotspot=New Mikromon();
-        $res.=$mikrohotspot->setMikrotik($hotspot,"HOTSPOT",0);
-        
-        echo $res;
+
+        if ($month !== null) {
+            if (!preg_match('/^20[0-9]{2}-(0[1-9]|1[0-2])$/', $month)) {
+                $this->error('Format --month harus YYYY-MM.');
+                return 1;
+            }
+            $start = Carbon::createFromFormat('!Y-m-d', $month . '-01');
+        } else {
+            $start = Carbon::now('Asia/Jakarta')->startOfMonth();
+        }
+
+        list($counts, $outstanding, $targets) = $this->billingPlan($start);
+        $this->info(($this->option('preview') ? 'PREVIEW SAJA' : 'EKSEKUSI DISETUJUI')
+            . ' - periode ' . $start->format('Y-m'));
+        $this->line('Customer NON AKTIF dikecualikan: ' . $counts['excluded']);
+        $this->line('Langganan aktif lunas (tetap online): ' . $counts['paid']);
+        $this->line('Langganan aktif cicilan/belum lunas: ' . $counts['partial']);
+        $this->line('Langganan aktif belum bayar sama sekali: ' . $counts['unpaid']);
+        $this->line('Tarif tidak valid (dilewati): ' . $counts['invalid']);
+        $this->line('Target tidak lengkap (dilewati): ' . $counts['missing_router_data']);
+        $this->line('Kandidat isolir: ' . count($targets));
+        $this->line('Total sisa tagihan teoritis: Rp ' . number_format($outstanding, 0, ',', '.'));
+
+        if ($this->option('preview')) {
+            $this->warn('Tidak ada perubahan MikroTik maupun database. Status/router aktual belum diverifikasi.');
+            return 0;
+        }
+
+        // Group only valid, unpaid targets by exact service name. No bulk
+        // disable, and no writes for paid or NON AKTIF subscriptions.
+        $grouped = collect($targets)->groupBy('nama_layanan');
+        foreach ($grouped as $serviceName => $rows) {
+            try {
+                $result = (new Mikromon())->setMikrotik($rows, $serviceName, 0);
+                $this->line($result);
+            } catch (\Exception $e) {
+                $this->error('Gagal mengubah layanan ' . $serviceName . ': ' . $e->getMessage());
+                return 1;
+            }
+        }
+
+        return 0;
     }
 }
