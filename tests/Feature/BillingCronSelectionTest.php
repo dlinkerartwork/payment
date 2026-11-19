@@ -122,7 +122,7 @@ class BillingCronSelectionTest extends TestCase
         );
 
         $this->assertSame([1, 2], $selected->pluck('langganan_id')->map(function ($id) { return (int) $id; })->all());
-        $this->assertSame(0, DB::table('langganan')->where('id', 1)->value('status'));
+        $this->assertSame(0, (int) DB::table('langganan')->where('id', 1)->value('status'));
         $this->assertSame(7, DB::table('invoice')->count());
     }
 
@@ -167,6 +167,6 @@ class BillingCronSelectionTest extends TestCase
         $this->assertSame([1, 2], array_map(function ($item) {
             return (int) $item->id;
         }, $targets));
-        $this->assertSame(1, DB::table('langganan')->where('id', 1)->value('status'));
+        $this->assertSame(1, (int) DB::table('langganan')->where('id', 1)->value('status'));
     }
 }
