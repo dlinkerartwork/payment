@@ -121,7 +121,7 @@ class BillingCronSelectionTest extends TestCase
             new SetClientStatus(), 'daySixActivationCandidates', '2026-12'
         );
 
-        $this->assertSame([1, 2], $selected->pluck('langganan_id')->all());
+        $this->assertSame([1, 2], $selected->pluck('langganan_id')->map(function ($id) { return (int) $id; })->all());
         $this->assertSame(0, DB::table('langganan')->where('id', 1)->value('status'));
         $this->assertSame(7, DB::table('invoice')->count());
     }
@@ -137,7 +137,7 @@ class BillingCronSelectionTest extends TestCase
             new SetClientStatus(), 'daySixActivationCandidates', '2026-12'
         );
 
-        $this->assertSame([1], $selected->pluck('langganan_id')->all());
+        $this->assertSame([1], $selected->pluck('langganan_id')->map(function ($id) { return (int) $id; })->all());
     }
 
     public function testDaySixteenSelectsPartialAndNoInvoiceWithoutTouchingPaidOrNonAktif()
@@ -165,7 +165,7 @@ class BillingCronSelectionTest extends TestCase
         $this->assertSame(1, $counts['excluded']);
         $this->assertSame(218000, $outstanding);
         $this->assertSame([1, 2], array_map(function ($item) {
-            return $item->id;
+            return (int) $item->id;
         }, $targets));
         $this->assertSame(1, DB::table('langganan')->where('id', 1)->value('status'));
     }
