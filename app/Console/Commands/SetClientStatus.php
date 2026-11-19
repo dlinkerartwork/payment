@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Validator;
 use laravelcollective\remote;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
+use App\Support\DaySixActivationDecision;
 
 class SetClientStatus extends Command
 {
@@ -229,9 +230,9 @@ class SetClientStatus extends Command
       }
 
       $activationCandidates = $this->daySixActivationCandidates($start);
-      $this->line('Calon aktivasi tanggal 6 (status saat ini bukan 1, ada invoice tanggal 1-5): '
+      $this->line('Calon aktivasi tanggal 6 (kas diterima tgl 1-5 atau prepaid lunas): '
         . $activationCandidates->count());
-      $this->warn('Calon aktivasi dihitung memakai status sekarang, bukan rekonstruksi status historis.');
+      $this->warn('Hanya received_at diketahui yang dianggap bukti kas; historis NULL dikecualikan. Status memakai data sekarang.');
       $this->info('PREVIEW SAJA - tidak ada perubahan database atau MikroTik');
       $this->line('Periode tagihan: ' . $start->format('Y-m'));
       $this->line('Langganan NON AKTIF dikecualikan (semua status): ' . $excluded);
@@ -315,24 +316,47 @@ class SetClientStatus extends Command
      */
     private function daySixActivationCandidates(Carbon $start)
     {
+      $firstOfNextMonth = $start->copy()->addMonth();
       $afterFifth = $start->copy()->addDays(5);
+
+      // payment_date is the billed period in this application, not the
+      // date money was received. Use received_at for actual cash timing.
+      // Historical NULL received_at cannot prove payment on days 1-5.
+      $cash = DB::table('invoice')
+        ->select('langganan_id')
+        ->selectRaw('COALESCE(SUM(CASE WHEN received_at >= ? AND received_at < ? THEN bayar ELSE 0 END), 0) AS first_five',
+          [$start->toDateTimeString(), $afterFifth->toDateTimeString()])
+        ->selectRaw('COALESCE(SUM(CASE WHEN received_at < ? THEN bayar ELSE 0 END), 0) AS prepaid_before',
+          [$start->toDateTimeString()])
+        ->whereRaw('COALESCE(billing_period, DATE(payment_date)) >= ?', [$start->toDateString()])
+        ->whereRaw('COALESCE(billing_period, DATE(payment_date)) < ?', [$firstOfNextMonth->toDateString()])
+        ->whereNotNull('received_at')
+        ->where('received_at', '<', $afterFifth->toDateTimeString())
+        ->groupBy('langganan_id')
+        ->get()
+        ->keyBy('langganan_id');
+
       return DB::table('langganan')
         ->join('customer', 'customer.id', '=', 'langganan.customer_id')
         ->join('layanan', 'layanan.id', '=', 'langganan.layanan_id')
         ->where('langganan.status', '<>', 1)
         ->whereRaw("UPPER(TRIM(customer.nama)) <> 'NON AKTIF'")
-        ->whereExists(function ($query) use ($start, $afterFifth) {
-          $query->select(DB::raw(1))
-            ->from('invoice')
-            ->whereRaw('invoice.langganan_id = langganan.id')
-            ->where('invoice.payment_date', '>=', $start->toDateTimeString())
-            ->where('invoice.payment_date', '<', $afterFifth->toDateTimeString());
-        })
-        ->select('langganan.id AS langganan_id', 'langganan.layanan_id',
-          'langganan.username', 'customer.cust_id', 'layanan.nama AS nama_layanan')
+        ->select('langganan.id AS langganan_id', 'langganan.status',
+          'langganan.harga', 'langganan.harga_pajak', 'customer.nama AS nama_customer',
+          'langganan.layanan_id', 'langganan.username',
+          'customer.cust_id', 'layanan.nama AS nama_layanan')
         ->orderBy('langganan.id')
-        ->get();
-
+        ->get()
+        ->filter(function ($subscription) use ($cash) {
+          $allocation = $cash->get($subscription->langganan_id);
+          return DaySixActivationDecision::shouldActivate(
+            $subscription->status,
+            $subscription->nama_customer,
+            (int) $subscription->harga + (int) $subscription->harga_pajak,
+            $allocation ? $allocation->first_five : 0,
+            $allocation ? $allocation->prepaid_before : 0
+          );
+        })->values();
     }
 
     private function activatePaidEarlyMonth()
