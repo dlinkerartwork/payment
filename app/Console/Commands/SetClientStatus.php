@@ -22,7 +22,7 @@ class SetClientStatus extends Command
      *
      * @var string
      */
-    protected $signature = 'setstatus:cron {--preview : Simulasi perhitungan bulan tagihan tanpa mengubah MikroTik} {--month= : Bulan simulasi YYYY-MM, hanya untuk preview} {--receipt= : Periksa alokasi nomor nota dalam preview} {--risk-details : Tampilkan ID langganan yang terdeteksi cron lama tetapi belum lunas}';
+    protected $signature = 'setstatus:cron {--preview : Simulasi perhitungan bulan tagihan tanpa mengubah MikroTik} {--month= : Bulan simulasi YYYY-MM, hanya untuk preview} {--receipt= : Periksa alokasi nomor nota dalam preview} {--risk-details : Tampilkan ID langganan yang terdeteksi cron lama tetapi belum lunas} {--apply : Aktifkan pembayaran tanggal 1-5 secara eksplisit di router}';
 
     /**
      * The console command description.
@@ -305,63 +305,88 @@ class SetClientStatus extends Command
       return 0;
     }
 
+    /**
+     * Day 6 only enables eligible subscriptions. Do not bulk-disable other
+     * services; unpaid subscriptions get a separate review on day 16.
+     */
+    private function activatePaidEarlyMonth()
+    {
+      $start = Carbon::now('Asia/Jakarta')->startOfMonth();
+      $afterFifth = $start->copy()->addDays(5);
+      $candidates = DB::table('langganan')
+        ->join('customer', 'customer.id', '=', 'langganan.customer_id')
+        ->join('layanan', 'layanan.id', '=', 'langganan.layanan_id')
+        ->where('langganan.status', '<>', 1)
+        ->whereRaw("UPPER(TRIM(customer.nama)) <> 'NON AKTIF'")
+        ->whereExists(function ($query) use ($start, $afterFifth) {
+          $query->select(DB::raw(1))
+            ->from('invoice')
+            ->whereRaw('invoice.langganan_id = langganan.id')
+            ->where('invoice.payment_date', '>=', $start->toDateTimeString())
+            ->where('invoice.payment_date', '<', $afterFifth->toDateTimeString());
+        })
+        ->select('langganan.id AS langganan_id', 'langganan.layanan_id',
+          'langganan.username', 'customer.cust_id', 'layanan.nama AS nama_layanan')
+        ->orderBy('langganan.id')
+        ->get();
+
+      $groups = [];
+      $skipped = 0;
+      foreach ($candidates as $candidate) {
+        $name = (string) $candidate->nama_layanan;
+        $supported = stripos($name, 'FTTH') !== false
+          || stripos($name, 'PPPOE') !== false
+          || stripos($name, 'HOTSPOT') !== false;
+        $requiresUsername = stripos($name, 'HOTSPOT') !== false
+          && stripos($name, 'BINDING') === false;
+        if (!$supported || !$candidate->cust_id
+          || ($requiresUsername && trim((string) $candidate->username) === '')) {
+          $skipped++;
+          continue;
+        }
+        $groups[$name][] = $candidate;
+      }
+
+      $this->line('Tanggal 6 - calon aktivasi: ' . $candidates->count());
+      $this->line('Data router tidak lengkap/dikenal, dilewati: ' . $skipped);
+      foreach ($groups as $serviceName => $rows) {
+        try {
+          $this->line((new Mikromon())->setMikrotik(collect($rows), $serviceName, 1));
+        } catch (\\Exception $e) {
+          $this->error('Aktivasi layanan gagal: ' . $serviceName . ': ' . $e->getMessage());
+          return 1;
+        }
+      }
+      return 0;
+    }
+
     public function handle()
     {
+      if ($this->option('preview') && $this->option('apply')) {
+        $this->error('--preview dan --apply tidak boleh bersamaan.');
+        return 1;
+      }
       if ($this->option('preview')) {
         return $this->previewBillingStatus();
       }
       if ($this->option('month') !== null || $this->option('receipt') !== null
           || $this->option('risk-details')) {
-        $this->error('--month, --receipt dan --risk-details hanya dapat digunakan bersama --preview.');
+        $this->error('--month, --receipt dan --risk-details hanya untuk --preview.');
         return 1;
       }
-      // Never execute the bulk router enable/disable routine from isolated tests.
+      if (!$this->option('apply')) {
+        $this->warn('DIBLOKIR: jalankan --preview untuk audit. Eksekusi router membutuhkan --apply.');
+        return 1;
+      }
       if (app()->environment('local')
-          && DB::connection()->getDatabaseName() === 'payment_test') {
-        $this->warn('setstatus:cron diblokir pada payment_test: tidak ada perubahan MikroTik.');
+          || DB::connection()->getDatabaseName() === 'payment_test') {
+        $this->error('--apply dilarang pada local/payment_test.');
         return 1;
       }
-
-      $layanan = Layanan::get();
-        $res = "";
-        foreach ($layanan as $lyn){
-
-            $langganan = Langganan::select('langganan.id as langganan_id', 'layanan.nama as nama_layanan', 'langganan.layanan_id', 'customer.cust_id','langganan.username')
-            ->distinct()
-            ->join('customer','customer.id','=','langganan.customer_id')
-            ->join('layanan','layanan.id','langganan.layanan_id')
-            // NON AKTIF is exempt from monthly charges and any router changes.
-            ->whereRaw("UPPER(TRIM(customer.nama)) <> 'NON AKTIF'")
-            ->where('langganan.layanan_id','=',$lyn->id)
-            ->orderby('customer.id','ASC')
-            ->groupby('langganan_id')
-            ->get();
-            
-            $mikro=New Mikromon();
-            $res.=$mikro->setMikrotik($langganan,$lyn->nama,0);
-            
-        }
-
-        // Mulai Set Online yang sudah bayar
-        $start_date = Carbon::create(date("Y"),date("m"), 1, 00,00,00);
-        $finish_date = Carbon::create(date("Y"),date("m"), 5, 23,59,59);
-        foreach ($layanan as $lyn){
-            $invoice = Invoice::select('langganan.layanan_id','invoice.customer_id','invoice.langganan_id as langganan_id','customer.cust_id','langganan.username','layanan.nama as nama_layanan')
-            ->join('customer','customer.id','=','invoice.customer_id')
-            ->join('langganan','langganan.id','=','invoice.langganan_id')
-            ->join('layanan','layanan.id','=','langganan.layanan_id')
-            ->whereRaw("UPPER(TRIM(customer.nama)) <> 'NON AKTIF'")
-            ->where('langganan.layanan_id','=',$lyn->id)
-            ->where('invoice.payment_date', '>=',$start_date)
-            ->where('invoice.payment_date', '<=',$finish_date)
-            ->get();
-        
-            if(count($invoice)>0){
-                $mikro=New Mikromon();
-                $res.=$mikro->setMikrotik($invoice,$lyn->nama,1);
-            
-            }
-        }
-        echo $res;
+      if (Carbon::now('Asia/Jakarta')->day !== 6) {
+        $this->error('--apply hanya boleh pada tanggal 6 WIB.');
+        return 1;
+      }
+      return $this->activatePaidEarlyMonth();
     }
 }
