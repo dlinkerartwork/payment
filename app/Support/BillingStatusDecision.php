@@ -1,0 +1,28 @@
+<?php
+
+namespace App\Support;
+
+/**
+ * Pure billing decision logic. No database access or router side effects.
+ */
+class BillingStatusDecision
+{
+    public static function forDay16($charge, $received)
+    {
+        if ($charge <= 0) {
+            return 'invalid';
+        }
+        if ($received >= $charge) {
+            return 'paid';
+        }
+        return $received > 0 ? 'partial' : 'unpaid';
+    }
+
+    public static function shouldDisable($status, $customerName, $charge, $received)
+    {
+        if ((int) $status !== 1 || strtoupper(trim((string) $customerName)) === 'NON AKTIF') {
+            return false;
+        }
+        return in_array(self::forDay16($charge, $received), ['partial', 'unpaid'], true);
+    }
+}
