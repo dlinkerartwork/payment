@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 
 class PaymentCheck extends Command
 {
-    protected $signature = 'payment:check {--preview : Audit tanpa perubahan MikroTik} {--month= : Periode YYYY-MM untuk preview} {--apply : Isolir eksplisit tanggal 16 (production saja)}';
+    protected $signature = 'payment:check {--preview : Audit tanpa perubahan MikroTik} {--month= : Periode YYYY-MM untuk preview} {--audit-details : Audit daftar kandidat isolir (preview saja)} {--apply : Isolir eksplisit tanggal 16 (production saja)}';
 
     protected $description = 'Audit pembayaran bulan berjalan untuk pemeriksaan tanggal 16';
 
@@ -103,8 +103,104 @@ class PaymentCheck extends Command
         return [$counts, $outstanding, $targets];
     }
 
+    /**
+     * Audit the exact target list produced by billingPlan, without router
+     * connections or writes. Only inspect the current snapshot of the DB.
+     */
+    private function auditTargets($targets, Carbon $start)
+    {
+        $cutoff = $start->copy()->day(16)->setTime(1, 0, 0)->toDateTimeString();
+        $end = $start->copy()->addMonth()->toDateString();
+        $periodExpression = 'COALESCE(billing_period, DATE(payment_date))';
+        $this->line('--- AUDIT DETAIL KANDIDAT (READ-ONLY) ---');
+        $this->line('Periode: ' . $start->format('Y-m') . ' | cutoff: ' . $cutoff . ' WIB');
+        $this->line('Data status adalah snapshot saat ini, bukan rekonstruksi router/tanggal historis.');
+
+        $flagged = 0;
+        $clean = 0;
+        foreach ($targets as $subscription) {
+            $rows = DB::table('invoice')
+                ->where('langganan_id', $subscription->id)
+                ->get(['id', 'bayar', 'billing_period', 'payment_date', 'received_at']);
+
+            $known = 0;
+            $late = 0;
+            $unknown = 0;
+            $periodRows = 0;
+            $otherPeriodRows = 0;
+            foreach ($rows as $invoice) {
+                $periodDate = $invoice->billing_period
+                    ? substr((string) $invoice->billing_period, 0, 10)
+                    : substr((string) $invoice->payment_date, 0, 10);
+                if ($periodDate >= $start->toDateString() && $periodDate < $end) {
+                    $periodRows++;
+                    if ($invoice->received_at === null) {
+                        $unknown++;
+                    } elseif ((string) $invoice->received_at < $cutoff) {
+                        $known += (int) $invoice->bayar;
+                    } else {
+                        $late += (int) $invoice->bayar;
+                    }
+                } else {
+                    $otherPeriodRows++;
+                }
+            }
+
+            $sameCustomerSubs = DB::table('langganan')
+                ->join('customer', 'customer.id', '=', 'langganan.customer_id')
+                ->where('customer.cust_id', $subscription->cust_id)
+                ->count();
+
+            $charge = (int) $subscription->harga + (int) $subscription->harga_pajak;
+            $flags = [];
+            if ($unknown > 0) {
+                $flags[] = 'RECEIVED_AT_NULL';
+            }
+            if ($late > 0) {
+                $flags[] = 'PEMBAYARAN_SETELAH_CUTOFF';
+            }
+            if ($otherPeriodRows > 0) {
+                $flags[] = 'INVOICE_PERIODE_LAIN';
+            }
+            if ($sameCustomerSubs > 1) {
+                $flags[] = 'CUST_ID_DIPAKAI_BEBERAPA_LANGGANAN';
+            }
+            if ($known >= $charge) {
+                $flags[] = 'LUNAS_PERIKSA_KONSISTENSI';
+            }
+            // Same-service customer identifier in router comments has not
+            // been independently confirmed. No flag implies safe to apply.
+            if ($flags) {
+                $flagged++;
+            } else {
+                $clean++;
+            }
+
+            $this->line(
+                'Langganan #' . $subscription->id
+                . ' | layanan=' . ($subscription->nama_layanan ?: '-')
+                . ' | tarif=Rp ' . number_format($charge, 0, ',', '.')
+                . ' | kas_sebelum_cutoff=Rp ' . number_format($known, 0, ',', '.')
+                . ' | sisa_cutoff=Rp ' . number_format(max(0, $charge - $known), 0, ',', '.')
+                . ' | detail_periode=' . $periodRows
+                . ' | detail_lain=' . $otherPeriodRows
+                . ' | kas_setelah_cutoff=Rp ' . number_format($late, 0, ',', '.')
+                . ' | tanggal_kas_NULL=' . $unknown
+                . ' | langganan_se-cust_id=' . $sameCustomerSubs
+                . ' | pemeriksaan=' . ($flags ? implode(',', $flags) : 'TIDAK_ADA_FLAG_DATA')
+            );
+        }
+        $this->line('Total kandidat yang diaudit: ' . count($targets));
+        $this->line('Dengan flag data: ' . $flagged . ' | tanpa flag data: ' . $clean);
+        $this->warn('Tanpa flag tidak menjamin identitas router benar; bukan persetujuan isolir.');
+    }
+
     public function handle()
     {
+        if ($this->option('audit-details') && !$this->option('preview')) {
+            $this->error('--audit-details hanya boleh bersama --preview.');
+            return 1;
+        }
         if ($this->option('preview') && $this->option('apply')) {
             $this->error('--preview dan --apply tidak boleh dipakai bersamaan.');
             return 1;
@@ -164,6 +260,9 @@ class PaymentCheck extends Command
         $this->line('Sisa tagihan diketahui sebelum cutoff (tidak termasuk histori tidak pasti): Rp ' . number_format($outstanding, 0, ',', '.'));
 
         if ($this->option('preview')) {
+            if ($this->option('audit-details')) {
+                $this->auditTargets($targets, $start);
+            }
             $this->warn('Tidak ada perubahan MikroTik maupun database. Status/router aktual belum diverifikasi.');
             return 0;
         }
