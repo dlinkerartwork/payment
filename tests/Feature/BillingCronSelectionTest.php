@@ -1,0 +1,172 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Console\Commands\PaymentCheck;
+use App\Console\Commands\SetClientStatus;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Database\Schema\Blueprint;
+use ReflectionMethod;
+use Tests\TestCase;
+
+/**
+ * Uses ONLY PHPUnit's SQLite :memory: DB. No migrations, real routers, or
+ * actual payment_test data; exercises the real cron selection queries.
+ */
+class BillingCronSelectionTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        if (DB::connection()->getDriverName() !== 'sqlite'
+            || DB::connection()->getDatabaseName() !== ':memory:') {
+            $this->fail('Tes harus menggunakan SQLite :memory:, bukan database aplikasi.');
+        }
+
+        Schema::create('customer', function (Blueprint $table) {
+            $table->increments('id');
+            $table->string('cust_id')->nullable();
+            $table->string('nama');
+        });
+        Schema::create('layanan', function (Blueprint $table) {
+            $table->increments('id');
+            $table->string('nama');
+        });
+        Schema::create('langganan', function (Blueprint $table) {
+            $table->increments('id');
+            $table->integer('customer_id');
+            $table->integer('layanan_id');
+            $table->integer('status');
+            $table->integer('harga');
+            $table->integer('harga_pajak')->default(0);
+            $table->string('username')->nullable();
+        });
+        Schema::create('invoice', function (Blueprint $table) {
+            $table->increments('id');
+            $table->integer('langganan_id');
+            $table->integer('bayar');
+            $table->date('billing_period')->nullable();
+            $table->dateTime('payment_date')->nullable();
+            $table->dateTime('received_at')->nullable();
+        });
+
+        DB::table('layanan')->insert(['id' => 1, 'nama' => 'FTTH']);
+    }
+
+    protected function tearDown(): void
+    {
+        foreach (['invoice', 'langganan', 'layanan', 'customer'] as $table) {
+            Schema::dropIfExists($table);
+        }
+        parent::tearDown();
+    }
+
+    private function subscription($id, $status = 0, $name = 'PELANGGAN')
+    {
+        DB::table('customer')->insert([
+            'id' => $id, 'cust_id' => str_pad((string) $id, 5, '0', STR_PAD_LEFT),
+            'nama' => $name,
+        ]);
+        DB::table('langganan')->insert([
+            'id' => $id, 'customer_id' => $id, 'layanan_id' => 1,
+            'status' => $status, 'harga' => 111000, 'harga_pajak' => 0,
+        ]);
+    }
+
+    private function payment($subscriptionId, $amount, $received, $period = '2026-12-01')
+    {
+        DB::table('invoice')->insert([
+            'langganan_id' => $subscriptionId,
+            'bayar' => $amount,
+            'billing_period' => $period,
+            'payment_date' => $period,
+            'received_at' => $received,
+        ]);
+    }
+
+    private function callPrivate($instance, $methodName, $month)
+    {
+        $method = new ReflectionMethod($instance, $methodName);
+        $method->setAccessible(true);
+        return $method->invoke($instance, Carbon::parse($month . '-01'));
+    }
+
+    public function testDaySixSelectsPartialAndFullyPrepaidButNotUnknownHistoricalOrExempt()
+    {
+        $this->subscription(1);
+        $this->payment(1, 4000, '2026-12-03 10:00:00');
+
+        $this->subscription(2);
+        $this->payment(2, 111000, '2026-11-16 10:00:00');
+
+        $this->subscription(3);
+        $this->payment(3, 111000, null); // Unknown historical receipt time
+
+        $this->subscription(4, 0, 'NON AKTIF');
+        $this->payment(4, 111000, '2026-12-03 10:00:00');
+
+        $this->subscription(5, 1);
+        $this->payment(5, 4000, '2026-12-03 10:00:00');
+
+        $this->subscription(6);
+        $this->payment(6, 111000, '2026-12-07 10:00:00');
+
+        $this->subscription(7);
+        $this->payment(7, 4000, '2026-11-16 10:00:00'); // Insufficient prepaid
+
+        $selected = $this->callPrivate(
+            new SetClientStatus(), 'daySixActivationCandidates', '2026-12'
+        );
+
+        $this->assertSame([1, 2], $selected->pluck('langganan_id')->all());
+        $this->assertSame(0, DB::table('langganan')->where('id', 1)->value('status'));
+        $this->assertSame(7, DB::table('invoice')->count());
+    }
+
+    public function testDaySixUsesActualReceiptDateNotBillingPaymentDate()
+    {
+        $this->subscription(1);
+        $this->payment(1, 4000, '2026-12-03 12:00:00');
+        $this->subscription(2);
+        $this->payment(2, 4000, '2026-12-08 12:00:00');
+
+        $selected = $this->callPrivate(
+            new SetClientStatus(), 'daySixActivationCandidates', '2026-12'
+        );
+
+        $this->assertSame([1], $selected->pluck('langganan_id')->all());
+    }
+
+    public function testDaySixteenSelectsPartialAndNoInvoiceWithoutTouchingPaidOrNonAktif()
+    {
+        $this->subscription(1, 1);
+        $this->payment(1, 4000, '2026-12-03 10:00:00');
+
+        $this->subscription(2, 1);
+        // No invoice at all
+
+        $this->subscription(3, 1);
+        $this->payment(3, 50000, '2026-11-16 10:00:00');
+        $this->payment(3, 61000, '2026-12-03 10:00:00');
+
+        $this->subscription(4, 1, ' NON AKTIF ');
+        $this->subscription(5, 0); // Already inactive: do not isolate
+
+        list($counts, $outstanding, $targets) = $this->callPrivate(
+            new PaymentCheck(), 'billingPlan', '2026-12'
+        );
+
+        $this->assertSame(1, $counts['paid']);
+        $this->assertSame(1, $counts['partial']);
+        $this->assertSame(1, $counts['unpaid']);
+        $this->assertSame(1, $counts['excluded']);
+        $this->assertSame(218000, $outstanding);
+        $this->assertSame([1, 2], array_map(function ($item) {
+            return $item->id;
+        }, $targets));
+        $this->assertSame(1, DB::table('langganan')->where('id', 1)->value('status'));
+    }
+}
