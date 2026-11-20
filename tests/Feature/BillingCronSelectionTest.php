@@ -267,4 +267,57 @@ class BillingCronSelectionTest extends TestCase
         $this->assertSame($beforeCount, DB::table('invoice')->count());
     }
 
+    public function testDaySixteenSkipsSharedCustomerIdsButKeepsIndependentSubscription()
+    {
+        $this->subscription(1, 1);
+        DB::table('langganan')->insert([
+            'id' => 2, 'customer_id' => 1, 'layanan_id' => 1,
+            'status' => 0, 'harga' => 111000, 'harga_pajak' => 0,
+        ]);
+        $this->subscription(3, 1);
+        // One active unpaid subscription has another service under the
+        // same cust_id; only independent #3 can be a router target.
+        list($counts, $outstanding, $targets) = $this->callPrivate(
+            new PaymentCheck(), 'billingPlan', '2026-12'
+        );
+
+        $this->assertSame(2, $counts['unpaid']);
+        $this->assertSame(1, $counts['shared_cust_id']);
+        $this->assertSame(222000, $outstanding);
+        $this->assertSame([3], array_map(function ($item) {
+            return (int) $item->id;
+        }, $targets));
+    }
+
+    public function testDaySixActivationPlanSkipsSharedCustomerIds()
+    {
+        $this->subscription(1);
+        $this->payment(1, 4000, '2026-12-03 10:00:00');
+        DB::table('langganan')->insert([
+            'id' => 2, 'customer_id' => 1, 'layanan_id' => 1,
+            'status' => 1, 'harga' => 111000, 'harga_pajak' => 0,
+        ]);
+        $this->subscription(3);
+        $this->payment(3, 4000, '2026-12-03 10:00:00');
+
+        $command = new SetClientStatus();
+        $candidates = $this->callPrivate($command, 'daySixActivationCandidates', '2026-12');
+        $this->assertSame([1, 3], $candidates->pluck('langganan_id')
+            ->map(function ($id) { return (int) $id; })->all());
+
+        $method = new ReflectionMethod($command, 'daySixRouterTargetPlan');
+        $method->setAccessible(true);
+        list($groups, $skipped, $shared) = $method->invoke($command, $candidates);
+
+        $ids = [];
+        foreach ($groups as $rows) {
+            foreach ($rows as $row) {
+                $ids[] = (int) $row->langganan_id;
+            }
+        }
+        $this->assertSame([3], $ids);
+        $this->assertSame(0, $skipped);
+        $this->assertSame(1, $shared);
+    }
+
 }
