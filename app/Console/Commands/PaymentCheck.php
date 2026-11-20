@@ -91,7 +91,11 @@ class PaymentCheck extends Command
             $hotspotUserMissing = stripos($name, 'HOTSPOT') !== false
                 && stripos($name, 'BINDING') === false
                 && trim((string) $subscription->username) === '';
-            if (!$supported || !$subscription->cust_id || $hotspotUserMissing) {
+            $hotspotUserShared = stripos($name, 'HOTSPOT') !== false
+                && stripos($name, 'BINDING') === false
+                && !$hotspotUserMissing
+                && DB::table('langganan')->where('username', $subscription->username)->count() > 1;
+            if (!$supported || !$subscription->cust_id || $hotspotUserMissing || $hotspotUserShared) {
                 $counts['missing_router_data']++;
                 $this->warn('Target router tidak lengkap/dikenal, dilewati: langganan #' . $subscription->id);
                 continue;
