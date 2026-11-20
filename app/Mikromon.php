@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\Layanan;
 use MikroTik;
 use Illuminate\Support\Str;
+use App\Support\RouterCustomerMatcher;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use RouterOS\Client;
@@ -48,9 +49,10 @@ class Mikromon
 					$comment = $row['comment'];
 					foreach($arrLgn as $lgn){
 			 
-						if (Str::contains($comment,$lgn->cust_id)){
+						if (RouterCustomerMatcher::matches($comment, $lgn->cust_id)
+							&& RouterCustomerMatcher::uniqueEntryId($response, $lgn->cust_id) === (string) $row['.id']){
 							$id=$row['.id'];
-							$response = MikroTik::setAddressList($id,['disabled'=>$stt]);
+							$writeResult = MikroTik::setAddressList($id,['disabled'=>$stt]);
 							  
 							$res .=$lgn->cust_id." ".$lgn->nama_layanan." ".$info."\n";
 							DB::table('langganan')
@@ -97,7 +99,8 @@ class Mikromon
 						$profile=$layanan->profile;
 						$info="Online";
 					}
-					if(isset($sc['comment']) && Str::contains($sc['comment'],$lgn->cust_id)){	
+					if(isset($sc['comment']) && RouterCustomerMatcher::matches($sc['comment'], $lgn->cust_id)
+						&& RouterCustomerMatcher::uniqueEntryId($secret, $lgn->cust_id) === (string) $sc['.id']){	
 						 
 						$query = (new Query('/ppp/secret/set'))
 							->equal('.id',  $sc['.id'])
@@ -105,7 +108,7 @@ class Mikromon
 						$client->query($query)->read(); 
 						usleep(20000);
 						foreach($active as $ac){
-							if (isset($ac['comment'])&& Str::contains($ac['comment'],$lgn->cust_id)){
+							if (isset($ac['comment'])&& RouterCustomerMatcher::matches($ac['comment'], $lgn->cust_id)){
 								 
 								$query = (new Query('/ppp/active/remove'))
 									->equal('.id',  $ac['.id']);
@@ -150,7 +153,8 @@ class Mikromon
 				usleep(20000);
 				foreach ($response as $row) {	
 					foreach($arrLgn as $lgn){   	
-						if (isset($row['comment']) && Str::contains($row['comment'],$lgn->cust_id)){
+						if (isset($row['comment']) && RouterCustomerMatcher::matches($row['comment'], $lgn->cust_id)
+							&& RouterCustomerMatcher::uniqueEntryId($response, $lgn->cust_id) === (string) $row['.id']){
 							$id=$row['.id'];
 							$q = (new Query('/ip/hotspot/ip-binding/set'))
 									->equal('.id',  $id)
