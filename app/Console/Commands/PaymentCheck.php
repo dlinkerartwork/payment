@@ -105,7 +105,6 @@ class PaymentCheck extends Command
                 ->count();
             if ($shared > 1) {
                 $counts['shared_cust_id']++;
-                $this->warn('cust_id dipakai beberapa langganan, dilewati: langganan #' . $subscription->id);
                 continue;
             }
 
