@@ -184,7 +184,8 @@ class Mikromon
 				$client = new Client($config); 
 				 	
 				foreach($arrLgn as $lgn){
-					if(isset($lgn->username) && $lgn->username!=null){
+					if(isset($lgn->username) && trim((string) $lgn->username) !== ''
+						&& DB::table('langganan')->where('username', $lgn->username)->count() === 1){
 						$q = (new Query('/tool/user-manager/user/set'))
 									->equal('numbers',  $lgn->username)
 									->equal('disabled',  $stt);
@@ -317,7 +318,8 @@ class Mikromon
 			}
 			else{
 					// Lewat Userman
-				if(isset($username) && $username!=""){
+				if(isset($username) && trim((string) $username) !== ''
+					&& DB::table('langganan')->where('username', $username)->count() === 1){
 					 
 					$iphost=config('services.hotspot.hotspothost');
 					$userhost=config('services.hotspot.hotspotuser');
@@ -336,8 +338,10 @@ class Mikromon
 					$client->query($query)->read();
 					usleep(20000);
 				} 
-				$res= "success,Customer has been saved!"; 
-			} 
+					$res= "success,Customer has been saved!";
+				} else {
+					$res = "error,Username kosong atau dipakai beberapa langganan!";
+				} 
 		}
 
 		return $res;
