@@ -230,6 +230,15 @@ class SetClientStatus extends Command
       }
 
       $activationCandidates = $this->daySixActivationCandidates($start);
+      list($previewGroups, $previewSkipped, $previewShared) =
+        $this->daySixRouterTargetPlan($activationCandidates);
+      $ready = 0;
+      foreach ($previewGroups as $group) {
+        $ready += count($group);
+      }
+      $this->line('Target aktivasi dengan data router lengkap: ' . $ready);
+      $this->line('Aktivasi dilewati karena identitas bersama: ' . $previewShared);
+      $this->line('Aktivasi dilewati karena data router tidak lengkap: ' . $previewSkipped);
       $this->line('Calon aktivasi tanggal 6 (kas diterima tgl 1-5 atau prepaid lunas): '
         . $activationCandidates->count());
       $this->warn('Hanya received_at diketahui yang dianggap bukti kas; historis NULL dikecualikan. Status memakai data sekarang.');
@@ -359,11 +368,8 @@ class SetClientStatus extends Command
         })->values();
     }
 
-    private function activatePaidEarlyMonth()
+    private function daySixRouterTargetPlan($candidates)
     {
-      $start = Carbon::now('Asia/Jakarta')->startOfMonth();
-      $candidates = $this->daySixActivationCandidates($start);
-
       $groups = [];
       $skipped = 0;
       $sharedIds = 0;
@@ -391,6 +397,15 @@ class SetClientStatus extends Command
         $groups[$name][] = $candidate;
       }
 
+      return [$groups, $skipped, $sharedIds];
+    }
+
+    private function activatePaidEarlyMonth()
+    {
+      $start = Carbon::now('Asia/Jakarta')->startOfMonth();
+      $candidates = $this->daySixActivationCandidates($start);
+
+      list($groups, $skipped, $sharedIds) = $this->daySixRouterTargetPlan($candidates);
       $this->line('Tanggal 6 - calon aktivasi: ' . $candidates->count());
       $this->line('Data router tidak lengkap/dikenal, dilewati: ' . $skipped);
       $this->line('cust_id dipakai beberapa langganan, dilewati: ' . $sharedIds);
