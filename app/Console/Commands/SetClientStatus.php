@@ -391,7 +391,6 @@ class SetClientStatus extends Command
           ->count();
         if ($count > 1) {
           $sharedIds++;
-          $this->warn('cust_id dipakai beberapa langganan, dilewati: #' . $candidate->langganan_id);
           continue;
         }
         $groups[$name][] = $candidate;
