@@ -49,7 +49,7 @@ class Mikromon
 					$comment = $row['comment'];
 					foreach($arrLgn as $lgn){
 			 
-						if (RouterCustomerMatcher::matches($comment, $lgn->cust_id)
+						if (isset($row['.id']) && RouterCustomerMatcher::matches($comment, $lgn->cust_id)
 							&& RouterCustomerMatcher::uniqueEntryId($response, $lgn->cust_id) === (string) $row['.id']){
 							$id=$row['.id'];
 							$writeResult = MikroTik::setAddressList($id,['disabled'=>$stt]);
@@ -99,7 +99,7 @@ class Mikromon
 						$profile=$layanan->profile;
 						$info="Online";
 					}
-					if(isset($sc['comment']) && RouterCustomerMatcher::matches($sc['comment'], $lgn->cust_id)
+					if(isset($sc['comment'], $sc['.id']) && RouterCustomerMatcher::matches($sc['comment'], $lgn->cust_id)
 						&& RouterCustomerMatcher::uniqueEntryId($secret, $lgn->cust_id) === (string) $sc['.id']){	
 						 
 						$query = (new Query('/ppp/secret/set'))
@@ -108,7 +108,7 @@ class Mikromon
 						$client->query($query)->read(); 
 						usleep(20000);
 						foreach($active as $ac){
-							if (isset($ac['comment'])&& RouterCustomerMatcher::matches($ac['comment'], $lgn->cust_id)){
+							if (isset($ac['comment'], $ac['.id'])&& RouterCustomerMatcher::matches($ac['comment'], $lgn->cust_id)){
 								 
 								$query = (new Query('/ppp/active/remove'))
 									->equal('.id',  $ac['.id']);
@@ -153,7 +153,7 @@ class Mikromon
 				usleep(20000);
 				foreach ($response as $row) {	
 					foreach($arrLgn as $lgn){   	
-						if (isset($row['comment']) && RouterCustomerMatcher::matches($row['comment'], $lgn->cust_id)
+						if (isset($row['comment'], $row['.id']) && RouterCustomerMatcher::matches($row['comment'], $lgn->cust_id)
 							&& RouterCustomerMatcher::uniqueEntryId($response, $lgn->cust_id) === (string) $row['.id']){
 							$id=$row['.id'];
 							$q = (new Query('/ip/hotspot/ip-binding/set'))
