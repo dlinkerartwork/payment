@@ -48,7 +48,7 @@ class PaymentCheck extends Command
             ->get();
 
         $counts = ['paid' => 0, 'partial' => 0, 'unpaid' => 0,
-            'invalid' => 0, 'excluded' => 0, 'uncertain' => 0, 'missing_router_data' => 0];
+            'invalid' => 0, 'excluded' => 0, 'uncertain' => 0, 'missing_router_data' => 0, 'shared_cust_id' => 0];
         $outstanding = 0;
         $targets = [];
 
@@ -97,6 +97,18 @@ class PaymentCheck extends Command
                 continue;
             }
 
+            // One router comment may refer to several subscriptions sharing
+            // a customer ID. Never change one without router-level mapping.
+            $shared = DB::table('langganan')
+                ->join('customer', 'customer.id', '=', 'langganan.customer_id')
+                ->where('customer.cust_id', $subscription->cust_id)
+                ->count();
+            if ($shared > 1) {
+                $counts['shared_cust_id']++;
+                $this->warn('cust_id dipakai beberapa langganan, dilewati: langganan #' . $subscription->id);
+                continue;
+            }
+
             $targets[] = $subscription;
         }
 
@@ -118,6 +130,7 @@ class PaymentCheck extends Command
 
         $flagged = 0;
         $clean = 0;
+        $withHistory = 0;
         foreach ($targets as $subscription) {
             $rows = DB::table('invoice')
                 ->where('langganan_id', $subscription->id)
@@ -159,8 +172,10 @@ class PaymentCheck extends Command
             if ($late > 0) {
                 $flags[] = 'PEMBAYARAN_SETELAH_CUTOFF';
             }
+            $notes = [];
             if ($otherPeriodRows > 0) {
-                $flags[] = 'INVOICE_PERIODE_LAIN';
+                $withHistory++;
+                $notes[] = 'INVOICE_PERIODE_LAIN';
             }
             if ($sameCustomerSubs > 1) {
                 $flags[] = 'CUST_ID_DIPAKAI_BEBERAPA_LANGGANAN';
@@ -190,11 +205,13 @@ class PaymentCheck extends Command
                 . ' | kas_setelah_cutoff=Rp ' . number_format($late, 0, ',', '.')
                 . ' | tanggal_kas_NULL=' . $unknown
                 . ' | langganan_se-cust_id=' . $sameCustomerSubs
-                . ' | pemeriksaan=' . ($flags ? implode(',', $flags) : 'TIDAK_ADA_FLAG_DATA')
+                . ' | pemeriksaan=' . ($flags ? implode(',', $flags) : 'TIDAK_ADA_FLAG_RISIKO')
+                . ' | informasi=' . ($notes ? implode(',', $notes) : 'TIDAK_ADA')
             );
         }
         $this->line('Total kandidat yang diaudit: ' . count($targets));
-        $this->line('Dengan flag data: ' . $flagged . ' | tanpa flag data: ' . $clean);
+        $this->line('Dengan flag risiko: ' . $flagged . ' | tanpa flag risiko: ' . $clean);
+        $this->line('Dengan informasi invoice periode lain: ' . $withHistory);
         $this->warn('Tanpa flag tidak menjamin identitas router benar; bukan persetujuan isolir.');
     }
 
@@ -259,6 +276,7 @@ class PaymentCheck extends Command
         $this->line('Historis received_at tidak pasti (dilewati): ' . $counts['uncertain']);
         $this->line('Tarif tidak valid (dilewati): ' . $counts['invalid']);
         $this->line('Target tidak lengkap (dilewati): ' . $counts['missing_router_data']);
+        $this->line('cust_id dipakai beberapa langganan (dilewati): ' . $counts['shared_cust_id']);
         $this->line('Kandidat isolir: ' . count($targets));
         $this->line('Sisa tagihan diketahui sebelum cutoff (tidak termasuk histori tidak pasti): Rp ' . number_format($outstanding, 0, ',', '.'));
 
