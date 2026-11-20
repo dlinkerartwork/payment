@@ -72,7 +72,6 @@ class PaymentCheck extends Command
             $counts[$decision]++;
 
             if ($decision === 'invalid') {
-                $this->warn('Tarif tidak valid, tidak akan diubah: langganan #' . $subscription->id);
                 continue;
             }
             if (!BillingStatusDecision::shouldDisable(
@@ -97,7 +96,6 @@ class PaymentCheck extends Command
                 && DB::table('langganan')->where('username', $subscription->username)->count() > 1;
             if (!$supported || !$subscription->cust_id || $hotspotUserMissing || $hotspotUserShared) {
                 $counts['missing_router_data']++;
-                $this->warn('Target router tidak lengkap/dikenal, dilewati: langganan #' . $subscription->id);
                 continue;
             }
 
