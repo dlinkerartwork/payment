@@ -320,4 +320,66 @@ class BillingCronSelectionTest extends TestCase
         $this->assertSame(1, $shared);
     }
 
+    public function testDaySixteenExcludesDuplicateHotspotUserManagerUsername()
+    {
+        DB::table('layanan')->insert(['id' => 2, 'nama' => 'HOTSPOT SHARE 2']);
+        $this->subscription(1, 1);
+        $this->subscription(2, 0);
+        $this->subscription(3, 1);
+
+        DB::table('langganan')->whereIn('id', [1, 2])->update([
+            'layanan_id' => 2, 'username' => 'SAME-USER',
+        ]);
+        DB::table('langganan')->where('id', 3)->update([
+            'layanan_id' => 2, 'username' => 'UNIQUE-USER',
+        ]);
+
+        list($counts, $outstanding, $targets) = $this->callPrivate(
+            new PaymentCheck(), 'billingPlan', '2026-12'
+        );
+
+        $this->assertSame(2, $counts['unpaid']);
+        $this->assertSame(1, $counts['missing_router_data']);
+        $this->assertSame(0, $counts['shared_cust_id']);
+        $this->assertSame(222000, $outstanding);
+        $this->assertSame([3], array_map(function ($item) {
+            return (int) $item->id;
+        }, $targets));
+    }
+
+    public function testDaySixExcludesDuplicateHotspotUserManagerUsername()
+    {
+        DB::table('layanan')->insert(['id' => 2, 'nama' => 'HOTSPOT SHARE 2']);
+        $this->subscription(1);
+        $this->subscription(2);
+        $this->subscription(3);
+        foreach ([1, 3] as $id) {
+            $this->payment($id, 4000, '2026-12-03 10:00:00');
+        }
+        DB::table('langganan')->whereIn('id', [1, 2])->update([
+            'layanan_id' => 2, 'username' => 'SAME-USER',
+        ]);
+        DB::table('langganan')->where('id', 3)->update([
+            'layanan_id' => 2, 'username' => 'UNIQUE-USER',
+        ]);
+
+        $command = new SetClientStatus();
+        $candidates = $this->callPrivate(
+            $command, 'daySixActivationCandidates', '2026-12'
+        );
+        $method = new ReflectionMethod($command, 'daySixRouterTargetPlan');
+        $method->setAccessible(true);
+        list($groups, $skipped, $shared) = $method->invoke($command, $candidates);
+
+        $ids = [];
+        foreach ($groups as $rows) {
+            foreach ($rows as $row) {
+                $ids[] = (int) $row->langganan_id;
+            }
+        }
+        $this->assertSame([3], $ids);
+        $this->assertSame(1, $skipped);
+        $this->assertSame(0, $shared);
+    }
+
 }
