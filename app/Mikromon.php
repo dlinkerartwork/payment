@@ -250,6 +250,7 @@ class Mikromon
 			usleep(20000);
 			
 			$profile="";
+			$matchedPppoe = false;
 			foreach ($secret as $sc) {
 				
 				if($layanan->profile=="" || $status==0){
@@ -273,12 +274,12 @@ class Mikromon
 							usleep(20000); 
 						}
 					} 
-					$res= "success,Customer has been saved!";
-				}else{
-					$res="Error, Customer does not subscribed to PPPoE service.";
+					$matchedPppoe = true;
 				}
-			} 
-			$res= "success,Customer has been saved!";
+			}
+			$res = $matchedPppoe
+				? "success,Customer has been saved!"
+				: "error,PPPoE router entry missing or ambiguous!";
 			 
 			
 		}else if(Str::contains($layanan->nama,"HOTSPOT")){
@@ -298,6 +299,7 @@ class Mikromon
 				$query = new Query('/ip/hotspot/ip-binding/print');
 				$response = $client->query($query)->read();
 				usleep(20000);
+				$matchedBinding = false;
 				foreach ($response as $row) {	
 					if (isset($row['comment'], $row['.id']) && RouterCustomerMatcher::matches($row['comment'], $cust_id)
 						&& RouterCustomerMatcher::uniqueEntryId($response, $cust_id) === (string) $row['.id']){
@@ -308,40 +310,35 @@ class Mikromon
  
 						$client->query($query)->read();
 						usleep(20000);
+						$matchedBinding = true;
 					}
 				}
-				$query = new Query('/ip/hotspot/ip-binding/print');
-				$response = $client->query($query)->read();
-				usleep(20000); 
-				$res= "success,Customer has been saved!";
+				$res = $matchedBinding
+					? "success,Customer has been saved!"
+					: "error,Hotspot binding entry missing or ambiguous!";
 				
 			}
 			else{
-					// Lewat Userman
-				if(isset($username) && trim((string) $username) !== ''
-					&& DB::table('langganan')->where('username', $username)->count() === 1){
-					 
-					$iphost=config('services.hotspot.hotspothost');
-					$userhost=config('services.hotspot.hotspotuser');
-					$passwdhost=config('services.hotspot.hotspotpass');
-					
-					$config =(new Config())
-					->set('host', $iphost) 
+				// HOTSPOT User Manager: reject missing or duplicate usernames.
+				if (!isset($username) || trim((string) $username) === ''
+					|| DB::table('langganan')->where('username', $username)->count() !== 1) {
+					return "error,Username kosong atau dipakai beberapa langganan!";
+				}
+				$iphost=config('services.hotspot.hotspothost');
+				$userhost=config('services.hotspot.hotspotuser');
+				$passwdhost=config('services.hotspot.hotspotpass');
+				$config = (new Config())
+					->set('host', $iphost)
 					->set('user', $userhost)
 					->set('pass', $passwdhost);
-					
-					$client = new Client($config); 
-					$query = (new Query('/tool/user-manager/user/set'))
-								->equal('numbers', $username)
-								->equal('disabled', $stt);
-	
-					$client->query($query)->read();
-					usleep(20000);
-				} 
-					$res= "success,Customer has been saved!";
-				} else {
-					$res = "error,Username kosong atau dipakai beberapa langganan!";
-				} 
+				$client = new Client($config);
+				$query = (new Query('/tool/user-manager/user/set'))
+					->equal('numbers', $username)
+					->equal('disabled', $stt);
+				$client->query($query)->read();
+				usleep(20000);
+				$res = "success,Customer has been saved!";
+			}
 		}
 
 		return $res;
