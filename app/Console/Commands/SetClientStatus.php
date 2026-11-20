@@ -380,8 +380,10 @@ class SetClientStatus extends Command
           || stripos($name, 'HOTSPOT') !== false;
         $requiresUsername = stripos($name, 'HOTSPOT') !== false
           && stripos($name, 'BINDING') === false;
-        if (!$supported || !$candidate->cust_id
-          || ($requiresUsername && trim((string) $candidate->username) === '')) {
+        $userMissing = $requiresUsername && trim((string) $candidate->username) === '';
+        $userShared = $requiresUsername && !$userMissing
+          && DB::table('langganan')->where('username', $candidate->username)->count() > 1;
+        if (!$supported || !$candidate->cust_id || $userMissing || $userShared) {
           $skipped++;
           continue;
         }
