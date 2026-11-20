@@ -220,12 +220,13 @@ class Mikromon
 			}
 			
 		 
-			$response = MikroTik::disableByComment('isolir-ftth',$cust_id,$stt);
-			if($response){
-				$res= "success,Customer has been saved!";
-			}else{
-				$res= "error,Customer not found!";
+			$rows = MikroTik::firewallAddressList('isolir-ftth');
+			$entryId = RouterCustomerMatcher::uniqueEntryId($rows, $cust_id);
+			if ($entryId === null) {
+				return "error,Customer router entry missing or ambiguous!";
 			}
+			MikroTik::setAddressList($entryId, ['disabled' => $stt]);
+			$res = "success,Customer has been saved!";
 			 
 		}else if(Str::contains($layanan->nama,'PPPOE')){
 			 
@@ -256,14 +257,15 @@ class Mikromon
 				else{
 					$profile=$layanan->profile;
 				}
-				if(isset($sc['comment']) && Str::contains($sc['comment'],$cust_id)){	 
+				if(isset($sc['comment'], $sc['.id']) && RouterCustomerMatcher::matches($sc['comment'], $cust_id)
+				&& RouterCustomerMatcher::uniqueEntryId($secret, $cust_id) === (string) $sc['.id']){	 
 					$qsetsecret = (new Query('/ppp/secret/set'))
 							->equal('.id', $sc['.id'])
 							->equal('profile',$profile);
 					$client->query($qsetsecret)->read();
 					usleep(20000);
 					foreach($active as $ac){
-						if (isset($ac['comment'])&& Str::contains($ac['comment'],$cust_id)){
+						if (isset($ac['comment'], $ac['.id'])&& RouterCustomerMatcher::matches($ac['comment'], $cust_id)){
 							$qremactive = (new Query('/ppp/active/remove'))
 							->equal('.id', $ac['.id']) ;
 							$client->query($qremactive)->read();
@@ -296,7 +298,8 @@ class Mikromon
 				$response = $client->query($query)->read();
 				usleep(20000);
 				foreach ($response as $row) {	
-					if (isset($row['comment']) && Str::contains($row['comment'],$cust_id)){
+					if (isset($row['comment'], $row['.id']) && RouterCustomerMatcher::matches($row['comment'], $cust_id)
+						&& RouterCustomerMatcher::uniqueEntryId($response, $cust_id) === (string) $row['.id']){
 						$id=$row['.id'];
 						$query = (new Query('/ip/hotspot/ip-binding/set'))
 							->equal('.id', $id)
