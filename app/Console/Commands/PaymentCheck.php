@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Mikromon;
+use App\Support\RouterBatchRunner;
 use App\Support\BillingStatusDecision;
 use Carbon\Carbon;
 use Illuminate\Console\Command;
@@ -289,19 +290,17 @@ class PaymentCheck extends Command
             return 0;
         }
 
-        // Group only valid, unpaid targets by exact service name. No bulk
-        // disable, and no writes for paid or NON AKTIF subscriptions.
-        $grouped = collect($targets)->groupBy('nama_layanan');
-        foreach ($grouped as $serviceName => $rows) {
-            try {
-                $result = (new Mikromon())->setMikrotik($rows, $serviceName, 0);
-                $this->line($result);
-            } catch (\Exception $e) {
-                $this->error('Gagal mengubah layanan ' . $serviceName . ': ' . $e->getMessage());
-                return 1;
-            }
+        // Execute one subscription at a time. Read-back failures result in
+        // empty output, exceptions are recorded per ID, not silently skipped.
+        // This branch remains unreachable while --apply is hard-blocked.
+        $report = RouterBatchRunner::run($targets, function ($target) {
+            return (new Mikromon())->setMikrotik(collect([$target]), $target->nama_layanan, 0);
+        });
+        $this->line('Router berhasil: ' . count($report['success']));
+        $this->line('Router gagal/tidak terverifikasi: ' . count($report['failed']));
+        foreach ($report['failed'] as $id => $reason) {
+            $this->error('Langganan #' . $id . ': ' . $reason);
         }
-
-        return 0;
+        return $report['failed'] ? 1 : 0;
     }
 }
