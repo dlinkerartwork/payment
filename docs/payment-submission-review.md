@@ -152,3 +152,43 @@ klaim, dan crash yang menyisakan status tidak pasti.
 Pencatatan ini bukan bukti keberhasilan router dan bukan
 rekonsiliasi otomatis. Tidak ada worker, scheduled retry,
 atau perubahan pada kunci `--apply`.
+
+## Rekonsiliasi manual berdasarkan umur outbox
+
+Gunakan laporan agregat read-only dengan batas umur (default 30 menit):
+
+```powershell
+php artisan payment:outbox-audit
+php artisan payment:outbox-audit --older-than-minutes=60
+```
+
+`LEBIH_TUA` menghitung entri yang *dibuat* sebelum ambang waktu,
+termasuk yang kemudian diklaim, bukan durasi aktual pemanggilan router.
+Laporan memisahkan `router_activate` dan `telegram_notice` menurut
+status dan mencetak `JUMLAH_REVIEW_MANUAL`. Ini indikator prioritas
+pemeriksaan, **bukan bukti gagal, bukti berhasil, atau izin retry**.
+Laporan tidak menampilkan `submission_key`, ID langganan, username,
+IP, nomor router, atau data pribadi.
+
+Prosedur operator:
+1. Catat waktu audit, periode, serta jumlah setiap status dalam tiket
+   operasional **tanpa** melampirkan daftar identitas dari laporan ini.
+2. Jika ada `in_progress_unverified`, jangan mengirim ulang perintah
+   router: respons mungkin hilang setelah perangkat sebenarnya berubah.
+3. Periksa sumber kebenaran pembayaran dan status router secara
+   terpisah melalui prosedur akses berwenang, di luar command ini.
+4. Eskalasi selisih ke petugas berwenang; jangan mengubah status hanya
+   karena catatan `pending` atau `needs_review`.
+5. Jangan mengaktifkan `--apply`, worker retry, atau migration production
+   sebelum review deployment dan pengujian staging terpisah.
+
+Tes SQLite `:memory:`:
+
+```powershell
+php vendor/phpunit/phpunit/phpunit tests/Feature/PaymentEffectOutboxTest.php
+php vendor/phpunit/phpunit/phpunit
+```
+
+Command hanya membaca agregat dan tetap mengembalikan exit 0 untuk
+hasil audit valid meski ada item lama; **exit 0 bukan persetujuan
+eksekusi router**. Parameter umur invalid mengembalikan exit 1.
