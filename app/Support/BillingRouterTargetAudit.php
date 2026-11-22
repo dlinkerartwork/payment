@@ -47,23 +47,8 @@ class BillingRouterTargetAudit
             $leftCount = [];
             $rightCount = [];
 
-            foreach ([['values' => $left, 'counts' => &$leftCount],
-                      ['values' => $right, 'counts' => &$rightCount]] as $group) {
-                foreach ($group['values'] as $value) {
-                    // Cust IDs are numeric strings with leading zeros;
-                    // username values are exact, case-sensitive strings.
-                    $valid = is_string($value)
-                        && ($service === 'userman'
-                            ? trim($value) !== '' && strlen($value) <= 128
-                            : preg_match('/^[0-9]+$/D', $value) === 1);
-                    if (!$valid) {
-                        $counts['invalid']++;
-                        continue;
-                    }
-                    $key = 'id:' . $value;
-                    $group['counts'][$key] = ($group['counts'][$key] ?? 0) + 1;
-                }
-            }
+            $leftCount = self::countValues($left, $service, $counts['invalid']);
+            $rightCount = self::countValues($right, $service, $counts['invalid']);
 
             foreach ($leftCount as $key => $count) {
                 if ($count > 1) {
@@ -96,6 +81,24 @@ class BillingRouterTargetAudit
             'error' => $totalBilling === 0 ? 'TIDAK_ADA_KANDIDAT' : null,
         ];
         return $result;
+    }
+
+    private static function countValues(array $values, $service, &$invalid)
+    {
+        $counts = [];
+        foreach ($values as $value) {
+            $valid = is_string($value)
+                && ($service === 'userman'
+                    ? trim($value) !== '' && strlen($value) <= 128
+                    : preg_match('/^[0-9]+$/D', $value) === 1);
+            if (!$valid) {
+                $invalid++;
+                continue;
+            }
+            $key = 'id:' . $value;
+            $counts[$key] = ($counts[$key] ?? 0) + 1;
+        }
+        return $counts;
     }
 
     private static function isList($list)
