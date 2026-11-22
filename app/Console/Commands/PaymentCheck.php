@@ -40,7 +40,7 @@ class PaymentCheck extends Command
             ->leftJoin('customer', 'customer.id', '=', 'langganan.customer_id')
             ->leftJoin('layanan', 'layanan.id', '=', 'langganan.layanan_id')
             ->where('langganan.status', 1)
-            ->select('langganan.id', 'langganan.status', 'langganan.harga',
+            ->select('langganan.id', 'langganan.id AS langganan_id', 'langganan.status', 'langganan.harga',
                 'langganan.harga_pajak', 'langganan.layanan_id',
                 'langganan.username', 'customer.nama AS nama_customer',
                 'customer.cust_id', 'layanan.nama AS nama_layanan')
