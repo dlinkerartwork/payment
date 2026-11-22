@@ -32,6 +32,13 @@ class InputPaymentController extends Controller
     {
         $request->validate(['submission_key' => 'required|uuid']);
 
+        // An outer transaction would postpone the real commit until AFTER
+        // these callbacks. Reject nesting rather than running router writes
+        // against uncommitted payment data.
+        if (DB::transactionLevel() !== 0) {
+            throw new \RuntimeException('Payment submission requires an outermost transaction.');
+        }
+
         // Never run external effects inside a payment transaction. Reset on
         // every attempt (including deadlock retries), and on duplicate POSTs.
         $response = DB::transaction(function () use ($request, $store) {
