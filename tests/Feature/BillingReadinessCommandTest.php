@@ -17,6 +17,8 @@ class BillingReadinessCommandTest extends TestCase
         $this->assertStringContainsString('BELUM_VERIFIKASI_ROUTER_NYATA', $output);
         $this->assertStringNotContainsString('SNAPSHOT_KOLEKSI_BERBEDA', $output);
         $this->assertStringNotContainsString('SNAPSHOT_WAKTU_LEBIH_DARI_5_MENIT', $output);
+        $this->assertStringNotContainsString('REKONSILIASI_TOTAL_KANDIDAT_TIDAK_COCOK', $output);
+        $this->assertStringNotContainsString('SNAPSHOT_KOLEKSI_BERBEDA', $output);
         $this->assertStringNotContainsString('SAMPLE-USER', $output);
     }
 
