@@ -192,3 +192,28 @@ php vendor/phpunit/phpunit/phpunit
 Command hanya membaca agregat dan tetap mengembalikan exit 0 untuk
 hasil audit valid meski ada item lama; **exit 0 bukan persetujuan
 eksekusi router**. Parameter umur invalid mengembalikan exit 1.
+
+## Ketika payment:outbox-audit melaporkan tabel belum dimigrasi
+
+Pesan ini adalah **fail closed**: tidak ada efek router atau perubahan data.
+Jangan menganggap command perlu menjalankan migrasi otomatis. Periksa dulu
+status dengan `php artisan migrate:status` pada koneksi yang Anda yakini
+aman. Jangan kirim nilai file `.env` atau kredensial ke diskusi review.
+
+Validasi skema migrasi sekarang dapat dilakukan tanpa database aplikasi:
+
+```powershell
+php vendor/phpunit/phpunit/phpunit tests/Feature/PaymentOutboxMigrationTest.php
+php vendor/phpunit/phpunit/phpunit
+```
+
+Tes memanggil kelas migrasi secara langsung pada SQLite `:memory:`,
+memverifikasi kolom, alur record/claim/mark, rollback skema, dan
+respons aman saat tabel belum tersedia. Tes ini **tidak** menjalankan
+`php artisan migrate` pada koneksi development atau production.
+
+Perlu dipahami: lulusnya tes SQLite **bukan** bukti kompatibilitas migrasi
+pada MariaDB production. Sebelum deployment, siapkan staging MariaDB
+terisolasi, review indeks dan backup, serta rencana rollback. Jangan
+menjalankan migrasi production hanya karena audit mengembalikan pesan
+tabel belum tersedia.
