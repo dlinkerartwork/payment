@@ -53,4 +53,65 @@ class RouterStatusCommitter
 
         return $reply === true;
     }
+    /**
+     * Verify the current state of exactly one router entry by its RouterOS ID.
+     * Fail closed on missing, duplicate, malformed or nonmatching state.
+     */
+    public static function entryHasValue($entries, $entryId, $field, $expected)
+    {
+        if (!is_array($entries) || trim((string) $entryId) === '') {
+            return false;
+        }
+        $matched = 0;
+        foreach ($entries as $entry) {
+            if (!is_array($entry) || !isset($entry['.id'])
+                || (string) $entry['.id'] !== (string) $entryId) {
+                continue;
+            }
+            $matched++;
+            if ($matched > 1 || !array_key_exists($field, $entry)) {
+                return false;
+            }
+            $actual = strtolower(trim((string) $entry[$field]));
+            $wanted = strtolower(trim((string) $expected));
+            if ($actual !== $wanted) {
+                // RouterOS boolean values can appear as true/false or yes/no.
+                $enabled = ['true' => 'yes', 'false' => 'no'];
+                if (($enabled[$actual] ?? $actual) !== ($enabled[$wanted] ?? $wanted)) {
+                    return false;
+                }
+            }
+        }
+        return $matched === 1;
+    }
+
+    /**
+     * User Manager writes use username rather than RouterOS .id. Accept only
+     * one exact username and a matching disabled field on read-back.
+     */
+    public static function usernameHasDisabled($entries, $username, $expected)
+    {
+        if (!is_array($entries) || trim((string) $username) === '') {
+            return false;
+        }
+        $matched = 0;
+        foreach ($entries as $entry) {
+            if (!is_array($entry) || !isset($entry['username'])
+                || (string) $entry['username'] !== (string) $username) {
+                continue;
+            }
+            $matched++;
+            if ($matched > 1 || !array_key_exists('disabled', $entry)) {
+                return false;
+            }
+            $actual = strtolower(trim((string) $entry['disabled']));
+            $wanted = strtolower(trim((string) $expected));
+            $normalized = ['true' => 'yes', 'false' => 'no'];
+            if (($normalized[$actual] ?? $actual) !== ($normalized[$wanted] ?? $wanted)) {
+                return false;
+            }
+        }
+        return $matched === 1;
+    }
+
 }
