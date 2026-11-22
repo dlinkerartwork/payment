@@ -71,6 +71,36 @@ class BillingReadinessReport
             $issues[] = 'IDENTITAS_LINTAS_LAYANAN_PERLU_REVIEW';
         }
 
+        // Offline target reconciliation is also advisory. A matching manifest
+        // does not prove router ownership or approval to isolate.
+        $reconciliation = isset($summary['target_reconciliation'])
+            ? $summary['target_reconciliation'] : null;
+        $overall = is_array($reconciliation) && isset($reconciliation['overall'])
+            ? $reconciliation['overall'] : null;
+        $sum = 0;
+        foreach (['ftth', 'pppoe', 'binding', 'userman'] as $service) {
+            $item = is_array($reconciliation) && isset($reconciliation[$service])
+                ? $reconciliation[$service] : null;
+            $c = is_array($item) && isset($item['counts']) ? $item['counts'] : null;
+            if (!is_array($item) || !isset($item['valid']) || $item['valid'] !== true
+                || !is_array($c) || !isset($c['billing']) || !is_int($c['billing'])
+                || $c['billing'] < 0 || !isset($c['router']) || !is_int($c['router'])
+                || $c['router'] !== $c['billing']) {
+                $issues[] = 'REKONSILIASI_' . strtoupper($service) . '_PERLU_REVIEW';
+            } else {
+                $sum += $c['billing'];
+            }
+        }
+        if (!is_array($overall) || !isset($overall['valid'])
+            || $overall['valid'] !== true || !isset($overall['billing_total'])
+            || !is_int($overall['billing_total'])
+            || $overall['billing_total'] !== $sum
+            || !is_array($billing) || !isset($billing['candidates'])
+            || !is_int($billing['candidates'])
+            || $overall['billing_total'] !== $billing['candidates']) {
+            $issues[] = 'REKONSILIASI_TOTAL_KANDIDAT_TIDAK_COCOK';
+        }
+
         // Snapshot metadata is advisory and can be forged. It only catches
         // mismatched offline collections; it does not prove a router read.
         foreach (self::snapshotIssues($summary, $period) as $issue) {
@@ -86,13 +116,13 @@ class BillingReadinessReport
 
     /**
      * Require the same declared collection and billing period, plus <= 5
-     * minutes between three UTC-normalized, offset-aware timestamps.
+     * minutes between four UTC-normalized, offset-aware timestamps.
      * Never compare local wall clocks without an explicit timezone offset.
      */
     private static function snapshotIssues($summary, $billingPeriod)
     {
         $issues = [];
-        $names = ['billing', 'router_structure', 'router_identity'];
+        $names = ['billing', 'router_structure', 'router_identity', 'target_reconciliation'];
         $times = [];
         $collections = [];
         foreach ($names as $name) {
@@ -135,10 +165,10 @@ class BillingReadinessReport
             }
         }
 
-        if (count($collections) === 3 && count(array_unique($collections)) !== 1) {
+        if (count($collections) === count($names) && count(array_unique($collections)) !== 1) {
             $issues[] = 'SNAPSHOT_KOLEKSI_BERBEDA';
         }
-        if (count($times) === 3 && max($times) - min($times) > 300) {
+        if (count($times) === count($names) && max($times) - min($times) > 300) {
             $issues[] = 'SNAPSHOT_WAKTU_LEBIH_DARI_5_MENIT';
         }
 
