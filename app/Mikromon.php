@@ -30,11 +30,11 @@ class Mikromon
      * Local status changes only after router operation is acknowledged.
      * Called by cron paths; --apply is still hard-blocked in command layer.
      */
-    protected function applyStatusAfterRouter($subscriptionId, $status, callable $routerWrite)
+    protected function applyStatusAfterRouter($subscriptionId, $status, callable $routerWrite, callable $readBack = null)
     {
         return RouterStatusCommitter::commit($routerWrite, function () use ($subscriptionId, $status) {
             DB::table('langganan')->where('id', $subscriptionId)->update(['status' => $status]);
-        });
+        }, $readBack);
     }
 
 	public function setMikrotik($arrLgn,$nama_lyn,$status){
@@ -67,6 +67,10 @@ class Mikromon
 							$ok = $this->applyStatusAfterRouter($lgn->langganan_id, $status,
 								function () use ($id, $stt) {
 									return MikroTik::setAddressList($id, ['disabled' => $stt]) === true;
+								},
+								function () use ($id, $stt) {
+									$latest = MikroTik::firewallAddressList('isolir-ftth');
+									return RouterStatusCommitter::entryHasValue($latest, $id, 'disabled', $stt);
 								});
 							if ($ok) {
 								$res .= $lgn->cust_id." ".$lgn->nama_layanan." ".$info."\n";
@@ -133,6 +137,12 @@ class Mikromon
 									}
 								}
 								return true;
+							},
+							function () use ($client, $sc, $profile) {
+								$latest = $client->query(new Query('/ppp/secret/print'))->read();
+								return RouterStatusCommitter::entryHasValue(
+									$latest, $sc['.id'], 'profile', $profile
+								);
 							});
 						if ($ok) {
 							$res .= $lgn->cust_id." PPPOE Profil=".$profile." ".$info."\n";
@@ -179,6 +189,10 @@ class Mikromon
 							$ok = $this->applyStatusAfterRouter($lgn->langganan_id, $status,
 								function () use ($client, $q) {
 									return RouterStatusCommitter::routerOsAcknowledged($client->query($q)->read());
+								},
+								function () use ($client, $id, $stt) {
+									$latest = $client->query(new Query('/ip/hotspot/ip-binding/print'))->read();
+									return RouterStatusCommitter::entryHasValue($latest, $id, 'disabled', $stt);
 								});
 							if ($ok) {
 								$res .= $lgn->cust_id." ".$lgn->nama_layanan." ".$info."\n";
@@ -210,6 +224,10 @@ class Mikromon
 						$ok = $this->applyStatusAfterRouter($lgn->langganan_id, $status,
 							function () use ($client, $q) {
 								return RouterStatusCommitter::routerOsAcknowledged($client->query($q)->read());
+							},
+							function () use ($client, $lgn, $stt) {
+								$latest = $client->query(new Query('/tool/user-manager/user/print'))->read();
+								return RouterStatusCommitter::usernameHasDisabled($latest, $lgn->username, $stt);
 							});
 						if ($ok) {
 							$res .= $lgn->cust_id." ".$lgn->nama_layanan." ".$info."\n";
