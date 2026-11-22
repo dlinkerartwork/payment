@@ -90,6 +90,24 @@ class RouterCommentIdentityAudit
                 $counts['ok']++;
             }
 
+            // A duplicate RouterOS .id in the same service list makes the
+            // observed router snapshot untrustworthy, even if only one row
+            // contains the target ID in its comment.
+            $allRouterIds = [];
+            foreach ($rows as $row) {
+                if (is_array($row) && isset($row['.id']) && is_string($row['.id'])
+                    && trim($row['.id']) !== '') {
+                    $allRouterIds[$row['.id']] = ($allRouterIds[$row['.id']] ?? 0) + 1;
+                }
+            }
+            foreach ($entriesUsed as $entryId => $targetIds) {
+                if (($allRouterIds[$entryId] ?? 0) > 1) {
+                    $counts['ok'] -= count($targetIds);
+                    $counts['ambiguous'] += count($targetIds);
+                    unset($entriesUsed[$entryId]);
+                }
+            }
+
             foreach ($entriesUsed as $targetIds) {
                 if (count($targetIds) > 1) {
                     // Count all targets that were incorrectly treated as OK.
@@ -106,7 +124,49 @@ class RouterCommentIdentityAudit
                 'error' => null,
             ];
         }
+        $crossService = self::crossServiceSummary($document);
+        $result['cross_service'] = $crossService;
         return $result;
+    }
+
+    /**
+     * A customer ID in several service lists needs a human review, even if
+     * each service has one unique RouterOS entry. This does NOT assume that
+     * separate routers share an ID namespace. All raw IDs stay in memory.
+     */
+    private static function crossServiceSummary($document)
+    {
+        $owners = [];
+        $counts = [
+            'id_lintas_layanan' => 0,
+            'target_terdampak' => 0,
+        ];
+        foreach (self::SERVICES as $service) {
+            $targets = isset($document['targets'][$service])
+                ? $document['targets'][$service] : null;
+            if (!is_array($targets) || !self::isList($targets)) {
+                continue;
+            }
+            foreach ($targets as $target) {
+                if (!is_string($target) || !preg_match('/^[0-9]+$/D', $target)) {
+                    continue;
+                }
+                if (!isset($owners[$target])) {
+                    $owners[$target] = [];
+                }
+                $owners[$target][$service] = true;
+            }
+        }
+        foreach ($owners as $services) {
+            if (count($services) > 1) {
+                $counts['id_lintas_layanan']++;
+                $counts['target_terdampak'] += count($services);
+            }
+        }
+        return [
+            'valid' => $counts['id_lintas_layanan'] === 0,
+            'counts' => $counts,
+        ];
     }
 
     private static function isList(array $value)
