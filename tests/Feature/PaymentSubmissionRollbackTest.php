@@ -155,4 +155,30 @@ class PaymentSubmissionRollbackTest extends TestCase
         $this->assertSame(1, DB::table('payment_submissions')->count());
     }
 
+    public function testNestedPaymentTransactionIsRejectedBeforeWritingToken()
+    {
+        $controller = new InputPaymentController();
+        $method = new \ReflectionMethod(InputPaymentController::class, 'submitOnce');
+        $method->setAccessible(true);
+        $request = Request::create('/payment/input', 'POST', [
+            'submission_key' => '5d84ccf7-d927-4cef-83ab-97ab8b322014',
+        ]);
+
+        DB::beginTransaction();
+        try {
+            $this->assertGreaterThan(0, DB::transactionLevel());
+            try {
+                $method->invoke($controller, $request, function () {
+                    $this->fail('Nested payment must not be processed');
+                });
+                $this->fail('Expected nested transaction rejection');
+            } catch (\RuntimeException $e) {
+                $this->assertStringContainsString('outermost transaction', $e->getMessage());
+            }
+            $this->assertSame(0, DB::table('payment_submissions')->count());
+        } finally {
+            DB::rollBack();
+        }
+    }
+
 }
