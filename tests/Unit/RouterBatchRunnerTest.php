@@ -83,4 +83,58 @@ class RouterBatchRunnerTest extends TestCase
         });
         $this->assertSame(['success' => [], 'failed' => []], $report);
     }
+    public function testDuplicateSubscriptionIdNeverInvokesRouter()
+    {
+        $visited = [];
+        $targets = [
+            (object) ['langganan_id' => 10],
+            (object) ['langganan_id' => 20],
+            (object) ['langganan_id' => 10],
+            (object) ['langganan_id' => 30],
+        ];
+        $report = RouterBatchRunner::run($targets, function ($target) use (&$visited) {
+            $visited[] = $target->langganan_id;
+            return true;
+        });
+        $this->assertSame([20, 30], $visited);
+        $this->assertSame([20, 30], $report['success']);
+        $this->assertSame([10 => 'DUPLICATE_SUBSCRIPTION_ID'], $report['failed']);
+    }
+
+    public function testMalformedOrZeroIdNeverInvokesRouter()
+    {
+        $visited = 0;
+        $targets = [
+            (object) ['langganan_id' => 0],
+            (object) ['langganan_id' => 'abc'],
+            (object) [],
+            (object) ['langganan_id' => 7],
+        ];
+        $report = RouterBatchRunner::run($targets, function ($target) use (&$visited) {
+            $visited++;
+            return true;
+        });
+        $this->assertSame(1, $visited);
+        $this->assertSame([7], $report['success']);
+        $this->assertCount(3, $report['failed']);
+        foreach ($report['failed'] as $reason) {
+            $this->assertSame('INVALID_SUBSCRIPTION_ID', $reason);
+        }
+    }
+
+    public function testStringAndIntegerRepresentationsOfSameIdAreDuplicates()
+    {
+        $called = false;
+        $report = RouterBatchRunner::run([
+            (object) ['langganan_id' => 11],
+            (object) ['langganan_id' => '11'],
+        ], function () use (&$called) {
+            $called = true;
+            return true;
+        });
+        $this->assertFalse($called);
+        $this->assertSame([], $report['success']);
+        $this->assertSame([11 => 'DUPLICATE_SUBSCRIPTION_ID'], $report['failed']);
+    }
+
 }
