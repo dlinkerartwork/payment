@@ -65,4 +65,94 @@ class PaymentSubmissionRollbackTest extends TestCase
 
         $this->assertSame(0, DB::table('payment_submissions')->count());
     }
+    public function testDeferredEffectRunsOnlyAfterCommittedSubmission()
+    {
+        $controller = new InputPaymentController();
+        $method = new \ReflectionMethod(InputPaymentController::class, 'submitOnce');
+        $method->setAccessible(true);
+        $pending = new \ReflectionProperty(InputPaymentController::class, 'postCommitActions');
+        $pending->setAccessible(true);
+        $observations = [];
+        $key = 'aa43e5fa-0a91-4cc4-a874-57467fae2b89';
+        $request = Request::create('/payment/input', 'POST', ['submission_key' => $key]);
+
+        $method->invoke($controller, $request, function () use ($controller, $pending, &$observations, $key) {
+            $observations[] = 'inside_transaction';
+            $this->assertGreaterThan(0, DB::transactionLevel());
+            $pending->setValue($controller, [function () use (&$observations, $key) {
+                $this->assertSame(0, DB::transactionLevel());
+                $this->assertSame(1, DB::table('payment_submissions')
+                    ->where('submission_key', $key)->count());
+                $observations[] = 'after_commit';
+            }]);
+            return 'OK';
+        });
+
+        $this->assertSame(['inside_transaction', 'after_commit'], $observations);
+
+        // A repeated POST with the same token must never queue or run effects.
+        $method->invoke($controller, $request, function () use (&$observations) {
+            $observations[] = 'duplicate_should_not_run';
+            return 'INVALID';
+        });
+        $this->assertSame(['inside_transaction', 'after_commit'], $observations);
+        $this->assertSame(1, DB::table('payment_submissions')->count());
+    }
+
+    public function testFailedTransactionNeverRunsDeferredRouterOrNotificationActions()
+    {
+        $controller = new InputPaymentController();
+        $method = new \ReflectionMethod(InputPaymentController::class, 'submitOnce');
+        $method->setAccessible(true);
+        $pending = new \ReflectionProperty(InputPaymentController::class, 'postCommitActions');
+        $pending->setAccessible(true);
+        $effects = 0;
+        $key = 'de318578-86ab-47c7-ae7f-9631526998b0';
+        $request = Request::create('/payment/input', 'POST', ['submission_key' => $key]);
+
+        try {
+            $method->invoke($controller, $request, function () use ($controller, $pending, &$effects) {
+                $pending->setValue($controller, [function () use (&$effects) {
+                    $effects++;
+                }]);
+                throw new \RuntimeException('Simulated DB transaction failure');
+            });
+            $this->fail('Expected transaction exception');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('Simulated DB transaction failure', $e->getMessage());
+        }
+
+        $this->assertSame(0, $effects);
+        $this->assertSame(0, DB::table('payment_submissions')->count());
+    }
+
+    public function testOneFailedEffectDoesNotPreventFollowingPostCommitEffect()
+    {
+        $controller = new InputPaymentController();
+        $method = new \ReflectionMethod(InputPaymentController::class, 'submitOnce');
+        $method->setAccessible(true);
+        $pending = new \ReflectionProperty(InputPaymentController::class, 'postCommitActions');
+        $pending->setAccessible(true);
+        $calls = [];
+        $request = Request::create('/payment/input', 'POST', [
+            'submission_key' => '8d3abf86-5c7e-4394-aaf3-610ffdcf8539',
+        ]);
+
+        $method->invoke($controller, $request, function () use ($controller, $pending, &$calls) {
+            $pending->setValue($controller, [
+                function () use (&$calls) {
+                    $calls[] = 'router';
+                    throw new \RuntimeException('private network failure');
+                },
+                function () use (&$calls) {
+                    $calls[] = 'notification';
+                },
+            ]);
+            return 'OK';
+        });
+
+        $this->assertSame(['router', 'notification'], $calls);
+        $this->assertSame(1, DB::table('payment_submissions')->count());
+    }
+
 }
