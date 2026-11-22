@@ -8,6 +8,7 @@ use App\Models\Invoice;
 use App\Models\Langganan;
 use App\Models\Layanan;
 use App\Mikromon;
+use App\Support\RouterBatchRunner;
 use Illuminate\Support\Str;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
@@ -410,15 +411,23 @@ class SetClientStatus extends Command
       $this->line('Tanggal 6 - calon aktivasi: ' . $candidates->count());
       $this->line('Data router tidak lengkap/dikenal, dilewati: ' . $skipped);
       $this->line('cust_id dipakai beberapa langganan, dilewati: ' . $sharedIds);
+      // Remains unreachable while --apply is locked. One failure must not
+      // interrupt unrelated subscriptions or be reported as success.
+      $targets = [];
       foreach ($groups as $serviceName => $rows) {
-        try {
-          $this->line((new Mikromon())->setMikrotik(collect($rows), $serviceName, 1));
-        } catch (\Exception $e) {
-          $this->error('Aktivasi layanan gagal: ' . $serviceName . ': ' . $e->getMessage());
-          return 1;
+        foreach ($rows as $row) {
+          $targets[] = $row;
         }
       }
-      return 0;
+      $report = RouterBatchRunner::run($targets, function ($target) {
+        return (new Mikromon())->setMikrotik(collect([$target]), $target->nama_layanan, 1);
+      });
+      $this->line('Aktivasi terverifikasi: ' . count($report['success']));
+      $this->line('Aktivasi gagal/tidak terverifikasi: ' . count($report['failed']));
+      foreach ($report['failed'] as $id => $reason) {
+        $this->error('Langganan #' . $id . ': ' . $reason);
+      }
+      return $report['failed'] ? 1 : 0;
     }
 
     public function handle()
