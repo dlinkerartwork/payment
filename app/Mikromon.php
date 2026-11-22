@@ -30,7 +30,7 @@ class Mikromon
      * Local status changes only after router operation is acknowledged.
      * Called by cron paths; --apply is still hard-blocked in command layer.
      */
-    protected function applyStatusAfterRouter($subscriptionId, $status, callable $routerWrite, callable $readBack = null)
+    protected function applyStatusAfterRouter($subscriptionId, $status, callable $routerWrite, callable $readBack)
     {
         // Reject invalid targets before issuing any RouterOS write.
         if (!(is_int($subscriptionId) || is_string($subscriptionId))
