@@ -37,7 +37,8 @@ class Mikromon
         }, $readBack);
     }
 
-	public function setMikrotik($arrLgn,$nama_lyn,$status){
+	public function setMikrotik($arrLgn,$nama_lyn,$status,$returnVerified = false){
+		$verified = false;
 		$info="";
 		$res="";
 		if(Str::contains($nama_lyn, 'FTTH')){
@@ -74,6 +75,7 @@ class Mikromon
 										&& RouterStatusCommitter::entryHasValue($latest, $id, 'disabled', $stt);
 								});
 							if ($ok) {
+							$verified = true;
 								$res .= $lgn->cust_id." ".$lgn->nama_layanan." ".$info."\n";
 							}
 							
@@ -147,6 +149,7 @@ class Mikromon
 									);
 							});
 						if ($ok) {
+							$verified = true;
 							$res .= $lgn->cust_id." PPPOE Profil=".$profile." ".$info."\n";
 						}
 					} 
@@ -198,6 +201,7 @@ class Mikromon
 										&& RouterStatusCommitter::entryHasValue($latest, $id, 'disabled', $stt);
 								});
 							if ($ok) {
+							$verified = true;
 								$res .= $lgn->cust_id." ".$lgn->nama_layanan." ".$info."\n";
 							}
 						}
@@ -233,6 +237,7 @@ class Mikromon
 								return RouterStatusCommitter::usernameHasDisabled($latest, $lgn->username, $stt);
 							});
 						if ($ok) {
+							$verified = true;
 							$res .= $lgn->cust_id." ".$lgn->nama_layanan." ".$info."\n";
 						}
 					}
@@ -242,7 +247,7 @@ class Mikromon
 			}
 		}
 
-		return $res;
+		return $returnVerified ? $verified : $res;
 	}
 
   	public function updateMikrotik($lgn_id, $cust_id, $status, $username){
