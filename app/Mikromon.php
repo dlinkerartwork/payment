@@ -33,7 +33,17 @@ class Mikromon
     protected function applyStatusAfterRouter($subscriptionId, $status, callable $routerWrite, callable $readBack = null)
     {
         return RouterStatusCommitter::commit($routerWrite, function () use ($subscriptionId, $status) {
-            DB::table('langganan')->where('id', $subscriptionId)->update(['status' => $status]);
+            if (!is_numeric($subscriptionId) || (int) $subscriptionId <= 0
+                || !in_array((int) $status, [0, 1], true)) {
+                return false;
+            }
+            DB::table('langganan')->where('id', (int) $subscriptionId)
+                ->update(['status' => (int) $status]);
+            // A zero-row update can mean the status was already correct.
+            // Confirm the row exists and its final state, not affected rows.
+            $actual = DB::table('langganan')->where('id', (int) $subscriptionId)
+                ->value('status');
+            return $actual !== null && (int) $actual === (int) $status;
         }, $readBack);
     }
 
