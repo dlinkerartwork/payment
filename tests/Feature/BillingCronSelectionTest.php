@@ -382,4 +382,68 @@ class BillingCronSelectionTest extends TestCase
         $this->assertSame(0, $shared);
     }
 
+    public function testRouterFailureDoesNotChangeSubscriptionStatus()
+    {
+        $this->subscription(1, 1);
+        $stub = new class extends \App\Mikromon {
+            public function simulate($id, $status, callable $routerWrite)
+            {
+                return $this->applyStatusAfterRouter($id, $status, $routerWrite);
+            }
+        };
+
+        $this->assertFalse($stub->simulate(1, 0, function () {
+            return false; // router refused the write
+        }));
+        $this->assertSame(1, (int) DB::table('langganan')->where('id', 1)->value('status'));
+
+        $this->assertFalse($stub->simulate(1, 0, function () {
+            return null; // missing router acknowledgment
+        }));
+        $this->assertSame(1, (int) DB::table('langganan')->where('id', 1)->value('status'));
+    }
+
+    public function testRouterExceptionDoesNotChangeSubscriptionStatus()
+    {
+        $this->subscription(1, 1);
+        $stub = new class extends \App\Mikromon {
+            public function simulate($id, $status, callable $routerWrite)
+            {
+                return $this->applyStatusAfterRouter($id, $status, $routerWrite);
+            }
+        };
+
+        try {
+            $stub->simulate(1, 0, function () {
+                throw new \RuntimeException('Simulasi koneksi RouterOS putus');
+            });
+            $this->fail('Exception router harus diteruskan.');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('Simulasi koneksi RouterOS putus', $e->getMessage());
+        }
+
+        $this->assertSame(1, (int) DB::table('langganan')->where('id', 1)->value('status'));
+    }
+
+    public function testAcknowledgedRouterWriteUpdatesOnlySelectedSubscription()
+    {
+        $this->subscription(1, 1);
+        $this->subscription(2, 1);
+        $stub = new class extends \App\Mikromon {
+            public function simulate($id, $status, callable $routerWrite)
+            {
+                return $this->applyStatusAfterRouter($id, $status, $routerWrite);
+            }
+        };
+
+        $calls = 0;
+        $this->assertTrue($stub->simulate(1, 0, function () use (&$calls) {
+            $calls++;
+            return true;
+        }));
+        $this->assertSame(1, $calls);
+        $this->assertSame(0, (int) DB::table('langganan')->where('id', 1)->value('status'));
+        $this->assertSame(1, (int) DB::table('langganan')->where('id', 2)->value('status'));
+    }
+
 }
