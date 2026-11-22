@@ -49,3 +49,47 @@ dan jangan membuka cron --apply berdasarkan hasil audit struktur.
 Kredensial RouterOS dan data pelanggan tidak boleh dimasukkan ke repository
 atau chat. Setelah verifikasi lokal selesai, hapus file mentah sesuai kebijakan
 penyimpanan data organisasi Anda.
+
+## 3. Audit kecocokan komentar pelanggan (offline, file rahasia lokal)
+
+**Penting:** berbeda dari auditor struktur, pemeriksaan ini memerlukan komentar router
+dan `cust_id` **asli** di komputer lokal. Jangan jalankan pada file hasil
+`router:sanitize-response` karena komentar hasil sanitasi tidak lagi
+mencerminkan token asli.
+
+Contoh aman untuk memahami format adalah fixture buatan:
+
+```powershell
+php artisan router:audit-comments tests/fixtures/router-comment-audit-synthetic.json
+php vendor/phpunit/phpunit/phpunit tests/Unit/RouterCommentIdentityAuditTest.php
+php vendor/phpunit/phpunit/phpunit tests/Feature/RouterCommentAuditCommandTest.php
+```
+
+Format input (hanya disimpan lokal, **tidak** di-commit):
+
+```json
+{
+  "ftth": [{".id": "*A", "comment": "00499 SAMPLE"}],
+  "pppoe": [{".id": "*B", "comment": "00500 SAMPLE"}],
+  "binding": [{".id": "*C", "comment": "00600 SAMPLE"}],
+  "targets": {
+    "ftth": ["00499"],
+    "pppoe": ["00500"],
+    "binding": ["00600"]
+  }
+}
+```
+
+`targets` adalah daftar `cust_id` yang **sudah diverifikasi secara lokal**
+untuk masing-masing layanan, bukan hasil inferensi dari komentar router.
+Command tidak mengakses database untuk mengambilnya. Sampel fixture tidak berisi
+identitas asli. File JSON lokal harus dikumpulkan melalui mekanisme read-only
+yang disetujui di lingkungan Anda; jangan menaruh data asli di direktori Git.
+
+Output hanya ringkasan: cocok unik, hilang, ambigu, field invalid, dan target
+ganda. Kode hasil `LOLOS_FORMAT` **tidak menjamin** bahwa angka dalam komentar
+merujuk kepada pelanggan yang dimaksud secara semantik (mis. komentar dengan
+beberapa angka untuk keperluan lain), atau bahwa data langganan terverifikasi.
+Selalu gunakan audit manusia untuk sampel ambigu sebelum mempertimbangkan
+perubahan status router. Command ini tidak mengakses router maupun database
+dan tidak membuka `--apply`.
