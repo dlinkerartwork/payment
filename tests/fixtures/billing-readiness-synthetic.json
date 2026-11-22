@@ -1,0 +1,22 @@
+{
+  "billing": {
+    "period": "2026-12",
+    "candidates": 3,
+    "uncertain": 0,
+    "invalid": 0,
+    "missing_router_data": 0,
+    "shared_cust_id": 0
+  },
+  "router_structure": {
+    "ftth": {"ok": true, "count": 1},
+    "pppoe": {"ok": true, "count": 1},
+    "binding": {"ok": true, "count": 1},
+    "userman": {"ok": true, "count": 1}
+  },
+  "router_identity": {
+    "ftth": {"valid": true, "targets": 1, "counts": {"ok": 1}},
+    "pppoe": {"valid": true, "targets": 1, "counts": {"ok": 1}},
+    "binding": {"valid": true, "targets": 1, "counts": {"ok": 1}},
+    "cross_service": {"valid": true, "counts": {"id_lintas_layanan": 0, "target_terdampak": 0}}
+  }
+}
