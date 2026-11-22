@@ -82,13 +82,19 @@ class InputPaymentController extends Controller
 
     private function storePayment(Request $request)
     {
-		if (!$request->customer) {
-			return redirect(route('payment_input.index'))->with('warning','Pilih Customer terlebih dahulu!');
-		}
-		$customer = Customer::find($request->customer);
-		if (!$customer) {
-			return redirect(route('payment_input.index'))->with('warning','Customer tidak terdaftar!');
-		}
+        // Validation must throw inside submitOnce's DB transaction; a
+        // redirect here would commit an unused submission_key.
+        if (!$request->customer) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'customer' => 'Pilih Customer terlebih dahulu!',
+            ]);
+        }
+        $customer = Customer::find($request->customer);
+        if (!$customer) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'customer' => 'Customer tidak terdaftar!',
+            ]);
+        }
 		
 		$total=0;
 		$ttl_lgn = DB::table('langganan')
@@ -349,13 +355,19 @@ $text .= '
 		$harga = $request->harga;
 		// return dd($harga);
 			 
-		if (!$request->customer) {
-			return redirect(route('payment_input.index'))->with('warning','Pilih Customer terlebih dahulu!');
-		}
-		$customer = Customer::find($request->customer);
-		if (!$customer) {
-			return redirect(route('payment_input.index'))->with('warning','Customer tidak terdaftar!');
-		}
+        // Validation must throw inside submitOnce's DB transaction; a
+        // redirect here would commit an unused submission_key.
+        if (!$request->customer) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'customer' => 'Pilih Customer terlebih dahulu!',
+            ]);
+        }
+        $customer = Customer::find($request->customer);
+        if (!$customer) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'customer' => 'Customer tidak terdaftar!',
+            ]);
+        }
 		
 		// $langganan_id = [];
 		// $layanan_id = [];
