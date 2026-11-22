@@ -236,3 +236,22 @@ pada file `billing:readiness`, bersama metadata snapshot koleksi/periode/
 timestamp yang sesuai. Hitungan kandidat keseluruhan harus sama dengan
 `billing.candidates`. Laporan kesiapan tetap `BLOCKED` dan exit code 1
 meskipun seluruh daftar sintetis cocok. Tidak ada akses `--apply`.
+
+## 8. Validasi silang hitungan rekonsiliasi
+
+`billing:readiness` tidak lagi mempercayai label `valid: true` saja.
+Setiap kategori pada `target_reconciliation` **wajib** menyertakan bilangan
+bulat tidak negatif untuk `billing`, `router`, `missing`, `extra`,
+`duplicate_billing`, `duplicate_router`, dan `invalid`. Untuk dianggap
+konsisten, `billing` harus sama dengan `router` dan seluruh hitungan masalah
+harus nol. Jumlah kategori harus sama dengan `overall.billing_total` dan
+`billing.candidates`. Kode `error` non-null juga membuatnya perlu review.
+
+Pengaman ini mendeteksi ringkasan yang tidak konsisten, **bukan**
+mengotentikasi sumber data. File yang diisi manual masih bisa memuat
+angka keliru. Tidak ada eksekusi jaringan maupun izin membuka `--apply`.
+
+```powershell
+php vendor/phpunit/phpunit/phpunit tests/Unit/BillingReadinessReportTest.php
+php artisan billing:readiness tests/fixtures/billing-readiness-synthetic.json
+```
