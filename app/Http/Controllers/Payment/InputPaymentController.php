@@ -26,11 +26,16 @@ class InputPaymentController extends Controller
      * Repeated HTTP POSTs must not create duplicate invoices. Row uniqueness
      * is enforced by MariaDB, and failed submissions roll back automatically.
      */
+    private $postCommitActions = [];
+
     private function submitOnce(Request $request, callable $store)
     {
         $request->validate(['submission_key' => 'required|uuid']);
 
-        return DB::transaction(function () use ($request, $store) {
+        // Never run external effects inside a payment transaction. Reset on
+        // every attempt (including deadlock retries), and on duplicate POSTs.
+        $response = DB::transaction(function () use ($request, $store) {
+            $this->postCommitActions = [];
             $inserted = DB::table('payment_submissions')->insertOrIgnore([
                 'submission_key' => $request->input('submission_key'),
                 'created_at' => now(),
@@ -43,6 +48,42 @@ class InputPaymentController extends Controller
             }
             return $store();
         }, 3);
+
+        // Only reached after the transaction commits successfully. A router
+        // or Telegram failure cannot roll back an already recorded receipt.
+        $actions = $this->postCommitActions;
+        $this->postCommitActions = [];
+        foreach ($actions as $action) {
+            try {
+                $action();
+            } catch (\Throwable $e) {
+                // Never log credentials, router addresses or customer IDs.
+                \Log::warning('Payment post-commit external effect failed');
+            }
+        }
+        return $response;
+    }
+
+    private function deferRouterUpdate($subscriptionId, $custId, $username)
+    {
+        if (!$this->shouldUpdateMikrotik()) {
+            return;
+        }
+        $this->postCommitActions[] = function () use ($subscriptionId, $custId, $username) {
+            // Legacy router API returns text rather than verified state.
+            // Do not treat this return value as authorization for cron --apply.
+            $result = (new Mikromon())->updateMikrotik($subscriptionId, $custId, 1, $username);
+            if (!is_string($result) || strpos($result, 'success,') !== 0) {
+                \Log::warning('Payment post-commit router response was not successful');
+            }
+        };
+    }
+
+    private function deferTelegramNotification($invoiceId)
+    {
+        $this->postCommitActions[] = function () use ($invoiceId) {
+            dispatch(new SendGroupTelegramJob($invoiceId));
+        };
     }
 
     /**
@@ -222,10 +263,7 @@ class InputPaymentController extends Controller
 				$invoice->received_at = Carbon::now();
 				$invoice->billing_period = Carbon::parse($invoice->payment_date)->startOfMonth()->toDateString();
 				$invoice->save();
-				if ($this->shouldUpdateMikrotik()) {
-					$mikro = new Mikromon;
-					$mikro->updateMikrotik($langganan_id[$i], $customer->cust_id, 1, $langganan->username);
-				}
+				$this->deferRouterUpdate($langganan_id[$i], $customer->cust_id, $langganan->username);
 				array_push($nomor, $invoice->nomor); 
 				
 				array_push($invoices,$invoice);
@@ -257,10 +295,7 @@ class InputPaymentController extends Controller
 			$invoice->received_at = Carbon::now();
 			$invoice->billing_period = Carbon::parse($invoice->payment_date)->startOfMonth()->toDateString();
 			$invoice->save();
-			if ($this->shouldUpdateMikrotik()) {
-				$mikro = new Mikromon;
-				$resss = $mikro->updateMikrotik($request->langganan_id, $customer->cust_id, 1, $langganan->username);
-			}
+			$this->deferRouterUpdate($request->langganan_id, $customer->cust_id, $langganan->username);
 			 
 			array_push($nomor, $invoice->nomor);
 			array_push($invoices,$invoice);
@@ -271,7 +306,7 @@ class InputPaymentController extends Controller
 			&& (int) Carbon::now()->format('d') <= 20
 			&& !empty($invoices)) {
 			// One job per receipt, not per subscription or prepaid month.
-			dispatch(new SendGroupTelegramJob($invoices[0]->id));
+			$this->deferTelegramNotification($invoices[0]->id);
 		}
 
 		$pageConfigs = Helper::getPageConfigs();
@@ -516,10 +551,7 @@ $text .= '
 				$langganan = Langganan::find($langganan_id[$j]);
 				$langganan->status=1;
 				$langganan->save();
-				if ($this->shouldUpdateMikrotik()) {
-					$mikro = new Mikromon;
-					$resss = $mikro->updateMikrotik($langganan_id[$j], $customer->cust_id, 1, $langganan->username);
-				}
+				$this->deferRouterUpdate($langganan_id[$j], $customer->cust_id, $langganan->username);
 			}
 			 
 			
@@ -534,7 +566,7 @@ $text .= '
 			&& (int) Carbon::now()->format('d') <= 20
 			&& !empty($invoices)) {
 			// One job per receipt, not per subscription or prepaid month.
-			dispatch(new SendGroupTelegramJob($invoices[0]->id));
+			$this->deferTelegramNotification($invoices[0]->id);
 		}
 
 		$pageConfigs = Helper::getPageConfigs();
