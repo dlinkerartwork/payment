@@ -82,10 +82,9 @@ class BillingReadinessReport
             $item = is_array($reconciliation) && isset($reconciliation[$service])
                 ? $reconciliation[$service] : null;
             $c = is_array($item) && isset($item['counts']) ? $item['counts'] : null;
-            if (!is_array($item) || !isset($item['valid']) || $item['valid'] !== true
-                || !is_array($c) || !isset($c['billing']) || !is_int($c['billing'])
-                || $c['billing'] < 0 || !isset($c['router']) || !is_int($c['router'])
-                || $c['router'] !== $c['billing']) {
+            if (!is_array($item) || !array_key_exists('valid', $item) || $item['valid'] !== true
+                || !is_array($c) || !self::cleanReconciliationCounts($c)
+                || (array_key_exists('error', $item) && $item['error'] !== null)) {
                 $issues[] = 'REKONSILIASI_' . strtoupper($service) . '_PERLU_REVIEW';
             } else {
                 $sum += $c['billing'];
@@ -94,6 +93,7 @@ class BillingReadinessReport
         if (!is_array($overall) || !isset($overall['valid'])
             || $overall['valid'] !== true || !isset($overall['billing_total'])
             || !is_int($overall['billing_total'])
+            || (array_key_exists('error', $overall) && $overall['error'] !== null)
             || $overall['billing_total'] !== $sum
             || !is_array($billing) || !isset($billing['candidates'])
             || !is_int($billing['candidates'])
@@ -112,6 +112,26 @@ class BillingReadinessReport
         $issues[] = 'BELUM_VERIFIKASI_ROUTER_NYATA';
         $issues[] = 'APPLY_TETAP_DIKUNCI';
         return self::result($issues);
+    }
+
+    /**
+     * Do not trust a supplied valid=true flag: reconcile *every* aggregate
+     * count to prevent corrupted or forged input being presented as clean.
+     */
+    private static function cleanReconciliationCounts($counts)
+    {
+        foreach (['billing', 'router', 'missing', 'extra',
+            'duplicate_billing', 'duplicate_router', 'invalid'] as $key) {
+            if (!array_key_exists($key, $counts) || !is_int($counts[$key])
+                || $counts[$key] < 0) {
+                return false;
+            }
+        }
+        return $counts['billing'] === $counts['router']
+            && $counts['missing'] === 0 && $counts['extra'] === 0
+            && $counts['duplicate_billing'] === 0
+            && $counts['duplicate_router'] === 0
+            && $counts['invalid'] === 0;
     }
 
     /**
