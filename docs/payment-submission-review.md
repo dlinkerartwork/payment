@@ -25,9 +25,18 @@ invoice per periode.
 
 ## Risiko yang masih terbuka
 
-- `storePayment()` / `storePrepaid()` masih dapat melakukan pemanggilan
-  `updateMikrotik()` di dalam transaksi pembayaran. Jika router berhasil
-  tetapi transaksi DB kemudian rollback, status kedua sistem dapat berbeda.
+- `storePayment()` / `storePrepaid()` kini hanya **menjadwalkan**
+  update MikroTik dan notifikasi Telegram selama transaksi; callback dijalankan
+  setelah transaksi pembayaran berhasil commit. Retry dengan submission key
+  sama tidak mengulangi callback, rollback tidak menjalankannya, dan transaksi
+  bersarang ditolak sebelum menulis.
+- **Risiko tersisa:** perubahan status langganan di DB terjadi sebelum
+  sinkronisasi router. Jika write router gagal, status DB dan router tetap
+  bisa berbeda. Kegagalan direkam sebagai peringatan ringkas dan tidak
+  membatalkan penerimaan kas. Callback ini bersifat best-effort: jika proses
+  PHP berhenti setelah commit, pekerjaan eksternal tidak disimpan dalam
+  antrean durable. Perlu outbox/retry terkontrol dan verifikasi router nyata
+  sebelum production merge.
 - Perilaku `updateMikrotik()` perlu ditinjau: jangan menganggap return
   berupa string `success` sebagai verifikasi independen; khususnya jalur
   interaktif pembayaran.
@@ -41,3 +50,28 @@ invoice per periode.
 
 PR tetap Draft, cron tanggal 6/16 tetap preview, `--apply` tetap
 dikunci. Tidak ada migrasi dijalankan pada DB production.
+
+## Efek samping setelah commit (tahap review selanjutnya)
+
+Implementasi di `InputPaymentController::submitOnce()` menjalankan callback
+MikroTik dan dispatch notifikasi **sesudah** `DB::transaction` sukses.
+Tidak ada jaringan/router yang diakses selama penulisan invoice, dan
+masing-masing callback dibungkus penanganan exception tersendiri. Kegagalan
+callback tidak menghapus penerimaan kas yang sudah dicatat.
+
+Perilaku ini **tidak berarti router tersinkron secara terverifikasi**.
+`Mikromon::updateMikrotik()` masih memakai API respons teks legacy,
+dan sebagian jalur pemanggilnya belum memiliki read-back. Jangan
+menggunakan respons teks untuk memutuskan izin cron. Jangan membuka
+`--apply` atau merge PR berdasarkan tes simulasi saja.
+
+Tes tanpa router, pada SQLite memory:
+
+```powershell
+php vendor/phpunit/phpunit/phpunit tests/Feature/PaymentSubmissionRollbackTest.php
+php vendor/phpunit/phpunit/phpunit
+```
+
+Kasus baru meliputi efek samping setelah commit, rollback, duplikat
+submission key, kegagalan satu efek tidak menghalangi efek berikut,
+dan penolakan transaksi database bersarang.
