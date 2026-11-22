@@ -294,7 +294,7 @@ class PaymentCheck extends Command
         // empty output, exceptions are recorded per ID, not silently skipped.
         // This branch remains unreachable while --apply is hard-blocked.
         $report = RouterBatchRunner::run($targets, function ($target) {
-            return (new Mikromon())->setMikrotik(collect([$target]), $target->nama_layanan, 0);
+            return (new Mikromon())->setMikrotik(collect([$target]), $target->nama_layanan, 0, true);
         });
         $this->line('Router berhasil: ' . count($report['success']));
         $this->line('Router gagal/tidak terverifikasi: ' . count($report['failed']));
