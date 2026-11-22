@@ -23,7 +23,11 @@ class RouterStatusCommitter
             return false;
         }
 
-        $saveStatus();
+        // A persistence callback may explicitly reject the commit. Legacy
+        // void callbacks are accepted for existing isolated callers.
+        if ($saveStatus() === false) {
+            return false;
+        }
         return true;
     }
 
