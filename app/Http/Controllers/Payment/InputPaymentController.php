@@ -19,6 +19,7 @@ use Illuminate\Support\Str;
 use Illuminate\Support\Arr;
 use laravelcollective\remote;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Http;
 
 class InputPaymentController extends Controller
@@ -38,6 +39,24 @@ class InputPaymentController extends Controller
         // against uncommitted payment data.
         if (DB::transactionLevel() !== 0) {
             throw new \RuntimeException('Payment submission requires an outermost transaction.');
+        }
+
+        // Fail closed BEFORE payment_submissions or invoice is touched.
+        // This prevents a partially deployed application from accepting cash
+        // when its required outbox or receipt metadata migration is missing.
+        foreach ([
+            'payment_submissions' => ['submission_key'],
+            'payment_effect_outbox' => ['submission_key', 'effect_type', 'target_id', 'status', 'attempted_at'],
+            'invoice' => ['received_at', 'billing_period'],
+        ] as $table => $columns) {
+            if (!Schema::hasTable($table)) {
+                throw new \RuntimeException('Payment schema is not ready. Contact an administrator.');
+            }
+            foreach ($columns as $column) {
+                if (!Schema::hasColumn($table, $column)) {
+                    throw new \RuntimeException('Payment schema is not ready. Contact an administrator.');
+                }
+            }
         }
 
         // Never run external effects inside a payment transaction. Reset on
