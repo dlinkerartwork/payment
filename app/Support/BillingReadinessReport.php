@@ -71,11 +71,78 @@ class BillingReadinessReport
             $issues[] = 'IDENTITAS_LINTAS_LAYANAN_PERLU_REVIEW';
         }
 
+        // Snapshot metadata is advisory and can be forged. It only catches
+        // mismatched offline collections; it does not prove a router read.
+        foreach (self::snapshotIssues($summary, $period) as $issue) {
+            $issues[] = $issue;
+        }
+
         // There is no trustworthy evidence here that a synthetic, offline
         // report describes the same live router snapshot as billing targets.
         $issues[] = 'BELUM_VERIFIKASI_ROUTER_NYATA';
         $issues[] = 'APPLY_TETAP_DIKUNCI';
         return self::result($issues);
+    }
+
+    /**
+     * Require the same declared collection and billing period, plus <= 5
+     * minutes between three UTC-normalized, offset-aware timestamps.
+     * Never compare local wall clocks without an explicit timezone offset.
+     */
+    private static function snapshotIssues($summary, $billingPeriod)
+    {
+        $issues = [];
+        $names = ['billing', 'router_structure', 'router_identity'];
+        $times = [];
+        $collections = [];
+        foreach ($names as $name) {
+            $section = isset($summary[$name]) ? $summary[$name] : null;
+            $meta = is_array($section) && isset($section['snapshot'])
+                ? $section['snapshot'] : null;
+            if (!is_array($meta)) {
+                $issues[] = 'SNAPSHOT_' . strtoupper($name) . '_TIDAK_LENGKAP';
+                continue;
+            }
+
+            $collection = isset($meta['collection_id']) ? $meta['collection_id'] : null;
+            if (!is_string($collection) || !preg_match('/^[A-Za-z0-9_-]{8,64}$/D', $collection)) {
+                $issues[] = 'SNAPSHOT_' . strtoupper($name) . '_KOLEKSI_INVALID';
+            } else {
+                $collections[] = $collection;
+            }
+
+            $sectionPeriod = isset($meta['period']) ? $meta['period'] : null;
+            if (!is_string($sectionPeriod) || $sectionPeriod !== $billingPeriod) {
+                $issues[] = 'SNAPSHOT_' . strtoupper($name) . '_PERIODE_BERBEDA';
+            }
+
+            $stamp = isset($meta['captured_at']) ? $meta['captured_at'] : null;
+            if (!is_string($stamp)
+                || !preg_match('/^20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:[0-9]{2})$/D', $stamp)) {
+                $issues[] = 'SNAPSHOT_' . strtoupper($name) . '_WAKTU_INVALID';
+                continue;
+            }
+
+            try {
+                $date = new \DateTimeImmutable($stamp);
+                if ($date->format('Y-m-d\TH:i:sP') !== str_replace('Z', '+00:00', $stamp)) {
+                    $issues[] = 'SNAPSHOT_' . strtoupper($name) . '_WAKTU_INVALID';
+                    continue;
+                }
+                $times[] = $date->getTimestamp();
+            } catch (\Exception $e) {
+                $issues[] = 'SNAPSHOT_' . strtoupper($name) . '_WAKTU_INVALID';
+            }
+        }
+
+        if (count($collections) === 3 && count(array_unique($collections)) !== 1) {
+            $issues[] = 'SNAPSHOT_KOLEKSI_BERBEDA';
+        }
+        if (count($times) === 3 && max($times) - min($times) > 300) {
+            $issues[] = 'SNAPSHOT_WAKTU_LEBIH_DARI_5_MENIT';
+        }
+
+        return $issues;
     }
 
     private static function result(array $issues)
