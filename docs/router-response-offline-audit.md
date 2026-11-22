@@ -148,3 +148,40 @@ username, nomor nota, password, atau informasi pribadi ke file ringkasan.
 
 Scheduler tanggal 6/16 tetap `--preview`, dan `--apply` tetap terkunci
 terlepas dari laporan kesiapan.
+
+## 6. Konsistensi waktu snapshot pembayaran dan router (offline)
+
+Ringkasan `billing:readiness` sekarang mensyaratkan metadata `snapshot`
+di tiga bagian: `billing`, `router_structure`, dan `router_identity`.
+Contoh bagian metadata:
+
+```json
+"snapshot": {
+  "collection_id": "SYNTHETIC_202612_01",
+  "period": "2026-12",
+  "captured_at": "2026-12-16T01:10:00+07:00"
+}
+```
+
+`collection_id` wajib sama pada ketiga bagian; `period` wajib cocok
+dengan `billing.period`; setiap `captured_at` harus menyertakan zona waktu
+(`Z` atau `+07:00`) dan rentang timestamp ketiga bagian maksimum 300 detik
+setelah dikonversi ke waktu absolut. Timestamp yang hilang, tanggal invalid,
+periode atau koleksi tidak sama menghasilkan `PENAHAN=SNAPSHOT_...`.
+
+Metadata dibuat secara manual untuk ringkasan sintetis atau sumber audit
+yang sudah diperiksa di komputer lokal. **Tidak ada pengambilan data otomatis**;
+label koleksi dan timestamp adalah deklarasi yang bisa keliru atau dipalsukan.
+Kecocokan metadata tidak membuktikan snapshot router benar-benar tersedia,
+lengkap, milik pelanggan yang tepat, maupun diperoleh pada waktu tersebut.
+Periksa hasil di komputer yang berwenang, jangan taruh data pribadi ke Git.
+
+Uji pengaman:
+
+```powershell
+php artisan billing:readiness tests/fixtures/billing-readiness-synthetic.json
+php vendor/phpunit/phpunit/phpunit tests/Unit/BillingReadinessReportTest.php
+php vendor/phpunit/phpunit/phpunit tests/Feature/BillingReadinessCommandTest.php
+```
+
+**Keputusan tetap BLOCKED, exit code 1, dan --apply tidak pernah dibuka.**
