@@ -31,6 +31,83 @@ class BillingReadinessReportTest extends TestCase
         ];
     }
 
+    private function withSnapshotMetadata(array $data)
+    {
+        $stamp = [
+            'collection_id' => 'SYNTHETIC_202612_01',
+            'period' => '2026-12',
+            'captured_at' => '2026-12-16T01:10:00+07:00',
+        ];
+        foreach (['billing', 'router_structure', 'router_identity'] as $section) {
+            $data[$section]['snapshot'] = $stamp;
+        }
+        return $data;
+    }
+
+    public function testConsistentSnapshotStillCannotAuthorizeApply()
+    {
+        $data = $this->withSnapshotMetadata($this->clean());
+        $report = BillingReadinessReport::evaluate($data);
+        $this->assertSame('BLOCKED', $report['status']);
+        $this->assertFalse($report['apply_allowed']);
+        $this->assertNotContains('SNAPSHOT_KOLEKSI_BERBEDA', $report['issues']);
+        $this->assertNotContains('SNAPSHOT_WAKTU_LEBIH_DARI_5_MENIT', $report['issues']);
+        $this->assertContains('BELUM_VERIFIKASI_ROUTER_NYATA', $report['issues']);
+    }
+
+    public function testSnapshotClockSkewOverFiveMinutesIsFlagged()
+    {
+        $data = $this->withSnapshotMetadata($this->clean());
+        $data['router_identity']['snapshot']['captured_at'] = '2026-12-16T01:15:01+07:00';
+        $report = BillingReadinessReport::evaluate($data);
+        $this->assertContains('SNAPSHOT_WAKTU_LEBIH_DARI_5_MENIT', $report['issues']);
+        $this->assertFalse($report['apply_allowed']);
+    }
+
+    public function testSnapshotTimestampsNormalizeTimezoneOffsets()
+    {
+        $data = $this->withSnapshotMetadata($this->clean());
+        $data['router_structure']['snapshot']['captured_at'] = '2026-12-15T18:10:00Z';
+        $data['router_identity']['snapshot']['captured_at'] = '2026-12-15T18:10:01+00:00';
+        $report = BillingReadinessReport::evaluate($data);
+        $this->assertNotContains('SNAPSHOT_WAKTU_LEBIH_DARI_5_MENIT', $report['issues']);
+        $this->assertNotContains('SNAPSHOT_ROUTER_STRUCTURE_WAKTU_INVALID', $report['issues']);
+        $this->assertFalse($report['apply_allowed']);
+    }
+
+    public function testDifferentCollectionAndMonthAreFlagged()
+    {
+        $data = $this->withSnapshotMetadata($this->clean());
+        $data['router_identity']['snapshot']['collection_id'] = 'SYNTHETIC_202612_02';
+        $data['router_structure']['snapshot']['period'] = '2026-11';
+        $report = BillingReadinessReport::evaluate($data);
+        $this->assertContains('SNAPSHOT_KOLEKSI_BERBEDA', $report['issues']);
+        $this->assertContains('SNAPSHOT_ROUTER_STRUCTURE_PERIODE_BERBEDA', $report['issues']);
+        $this->assertFalse($report['apply_allowed']);
+    }
+
+    public function testMissingOrNaiveSnapshotTimestampFailsClosed()
+    {
+        $data = $this->withSnapshotMetadata($this->clean());
+        unset($data['billing']['snapshot']);
+        $data['router_identity']['snapshot']['captured_at'] = '2026-12-16T01:10:00';
+        $report = BillingReadinessReport::evaluate($data);
+        $this->assertContains('SNAPSHOT_BILLING_TIDAK_LENGKAP', $report['issues']);
+        $this->assertContains('SNAPSHOT_ROUTER_IDENTITY_WAKTU_INVALID', $report['issues']);
+        $this->assertFalse($report['apply_allowed']);
+    }
+
+    public function testInvalidCalendarDateAndCollectionLabelFailClosed()
+    {
+        $data = $this->withSnapshotMetadata($this->clean());
+        $data['billing']['snapshot']['captured_at'] = '2026-02-30T01:00:00+07:00';
+        $data['router_identity']['snapshot']['collection_id'] = 'bad collection/customer';
+        $report = BillingReadinessReport::evaluate($data);
+        $this->assertContains('SNAPSHOT_BILLING_WAKTU_INVALID', $report['issues']);
+        $this->assertContains('SNAPSHOT_ROUTER_IDENTITY_KOLEKSI_INVALID', $report['issues']);
+        $this->assertFalse($report['apply_allowed']);
+    }
+
     public function testCleanSyntheticAuditStillCannotAuthorizeRouterWrites()
     {
         $result = BillingReadinessReport::evaluate($this->clean());
