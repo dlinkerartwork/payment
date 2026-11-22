@@ -116,3 +116,35 @@ php artisan router:audit-comments tests/fixtures/router-comment-audit-synthetic.
 
 Seluruh audit bekerja pada file lokal saja; tidak ada koneksi router, query
 database, atau perubahan `--apply`.
+
+## 5. Laporan kesiapan isolir (ringkasan offline)
+
+Command `billing:readiness` menggabungkan **ringkasan tanpa identitas
+pelanggan**: jumlah kandidat dan pengecualian dari preview pembayaran, hasil
+`router:audit-response`, dan hasil `router:audit-comments`. Command tidak
+mengambil data langsung dari DB/router dan tidak mencoba menghubungkan catatan
+pelanggan dengan entri router. Dengan demikian, hasil ini hanya checklist
+untuk pemeriksaan manusia, bukan bukti kelayakan otomatis.
+
+Gunakan contoh ringkasan sintetis yang sudah tersedia:
+
+```powershell
+php artisan billing:readiness tests/fixtures/billing-readiness-synthetic.json
+php vendor/phpunit/phpunit/phpunit tests/Unit/BillingReadinessReportTest.php
+php vendor/phpunit/phpunit/phpunit tests/Feature/BillingReadinessCommandTest.php
+```
+
+Hasil **selalu** `KEPUTUSAN=BLOCKED | apply_allowed=NO` dan exit code 1,
+bahkan ketika seluruh angka fixture sintetis tampak valid. Ini disengaja agar
+command tidak dapat digunakan sebagai izin untuk menjalankan cron isolir.
+
+Format ringkasan lihat `tests/fixtures/billing-readiness-synthetic.json`.
+Nilai `billing.uncertain`, `invalid`, `missing_router_data`, dan
+`shared_cust_id` adalah hitungan pengecualian dan **tidak boleh disimpulkan
+menjadi pelanggan yang boleh diputus**. Ringkasan router harus dibuat dari
+pemeriksaan yang relevan pada waktu yang sama; tidak otomatis dipasangkan
+ke kandidat pembayaran. Jangan memasukkan komentar router, `cust_id`, IP,
+username, nomor nota, password, atau informasi pribadi ke file ringkasan.
+
+Scheduler tanggal 6/16 tetap `--preview`, dan `--apply` tetap terkunci
+terlepas dari laporan kesiapan.
