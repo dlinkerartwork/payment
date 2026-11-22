@@ -30,10 +30,26 @@ class PaymentSubmissionRollbackTest extends TestCase
             $table->string('submission_key')->unique();
             $table->timestamps();
         });
+        Schema::create('payment_effect_outbox', function (Blueprint $table) {
+            $table->bigIncrements('id');
+            $table->uuid('submission_key');
+            $table->string('effect_type');
+            $table->unsignedBigInteger('target_id');
+            $table->string('status');
+            $table->timestamp('attempted_at')->nullable();
+            $table->timestamps();
+        });
+        Schema::create('invoice', function (Blueprint $table) {
+            $table->increments('id');
+            $table->timestamp('received_at')->nullable();
+            $table->date('billing_period')->nullable();
+        });
     }
 
     protected function tearDown(): void
     {
+        Schema::dropIfExists('invoice');
+        Schema::dropIfExists('payment_effect_outbox');
         Schema::dropIfExists('payment_submissions');
         parent::tearDown();
     }
@@ -179,6 +195,59 @@ class PaymentSubmissionRollbackTest extends TestCase
         } finally {
             DB::rollBack();
         }
+    }
+
+    public function testMissingOutboxSchemaBlocksBeforeTokenOrInvoiceWrites()
+    {
+        Schema::dropIfExists('payment_effect_outbox');
+        $controller = new InputPaymentController();
+        $method = new \ReflectionMethod(InputPaymentController::class, 'submitOnce');
+        $method->setAccessible(true);
+        $executed = false;
+        $request = Request::create('/payment/input', 'POST', [
+            'submission_key' => '52a7704b-f43d-4680-af93-d41bc957319b',
+        ]);
+
+        try {
+            $method->invoke($controller, $request, function () use (&$executed) {
+                $executed = true;
+                return 'UNSAFE';
+            });
+            $this->fail('Missing outbox must block payment');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('Payment schema is not ready. Contact an administrator.', $e->getMessage());
+        }
+        $this->assertFalse($executed);
+        $this->assertSame(0, DB::table('payment_submissions')->count());
+        $this->assertSame(0, DB::table('invoice')->count());
+    }
+
+    public function testMissingInvoiceTimingColumnsBlocksBeforePayment()
+    {
+        Schema::table('invoice', function (Blueprint $table) {
+            $table->dropColumn('received_at');
+        });
+
+        $controller = new InputPaymentController();
+        $method = new \ReflectionMethod(InputPaymentController::class, 'submitOnce');
+        $method->setAccessible(true);
+        $executed = false;
+        $request = Request::create('/payment/prepaid', 'POST', [
+            'submission_key' => '15561f6a-76a9-49b2-aede-8e4a33e6d64b',
+        ]);
+
+        try {
+            $method->invoke($controller, $request, function () use (&$executed) {
+                $executed = true;
+                return 'UNSAFE';
+            });
+            $this->fail('Missing payment timing column must block payment');
+        } catch (\RuntimeException $e) {
+            $this->assertSame('Payment schema is not ready. Contact an administrator.', $e->getMessage());
+        }
+        $this->assertFalse($executed);
+        $this->assertSame(0, DB::table('payment_submissions')->count());
+        $this->assertSame(0, DB::table('invoice')->count());
     }
 
 }
