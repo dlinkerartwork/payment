@@ -391,7 +391,11 @@ class BillingCronSelectionTest extends TestCase
         $stub = new class extends \App\Mikromon {
             public function simulate($id, $status, callable $routerWrite)
             {
-                return $this->applyStatusAfterRouter($id, $status, $routerWrite);
+                // All cron simulations must provide an independent router
+                // read-back callback, even when the write itself fails.
+                return $this->applyStatusAfterRouter($id, $status, $routerWrite, function () {
+                    return true; // fake verified router state in SQLite-only tests
+                });
             }
         };
 
@@ -412,7 +416,11 @@ class BillingCronSelectionTest extends TestCase
         $stub = new class extends \App\Mikromon {
             public function simulate($id, $status, callable $routerWrite)
             {
-                return $this->applyStatusAfterRouter($id, $status, $routerWrite);
+                // All cron simulations must provide an independent router
+                // read-back callback, even when the write itself fails.
+                return $this->applyStatusAfterRouter($id, $status, $routerWrite, function () {
+                    return true; // fake verified router state in SQLite-only tests
+                });
             }
         };
 
@@ -428,14 +436,18 @@ class BillingCronSelectionTest extends TestCase
         $this->assertSame(1, (int) DB::table('langganan')->where('id', 1)->value('status'));
     }
 
-    public function testAcknowledgedRouterWriteUpdatesOnlySelectedSubscription()
+    public function testAcknowledgedAndReadBackVerifiedRouterWriteUpdatesOnlySelectedSubscription()
     {
         $this->subscription(1, 1);
         $this->subscription(2, 1);
         $stub = new class extends \App\Mikromon {
             public function simulate($id, $status, callable $routerWrite)
             {
-                return $this->applyStatusAfterRouter($id, $status, $routerWrite);
+                // All cron simulations must provide an independent router
+                // read-back callback, even when the write itself fails.
+                return $this->applyStatusAfterRouter($id, $status, $routerWrite, function () {
+                    return true; // fake verified router state in SQLite-only tests
+                });
             }
         };
 
