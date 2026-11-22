@@ -23,7 +23,7 @@ class RouterBatchRunnerTest extends TestCase
             if ($row->langganan_id === 30) {
                 return ''; // no matched/verified router entry
             }
-            return 'Verified 20';
+            return true;
         });
 
         $this->assertSame([10, 20, 30], $visited);
@@ -46,6 +46,34 @@ class RouterBatchRunnerTest extends TestCase
             1 => 'NO_CONFIRMED_CHANGE',
             2 => 'NO_CONFIRMED_CHANGE',
         ], $report['failed']);
+    }
+
+    public function testAnyNonBooleanRouterOutputIsNeverReportedAsVerified()
+    {
+        $outputs = ['success,Customer saved', 'error,Router rejected',
+            'Verified', '1', 1, [], false, null];
+        $targets = [];
+        foreach (array_keys($outputs) as $index) {
+            $targets[] = (object) ['langganan_id' => $index + 100];
+        }
+        $report = RouterBatchRunner::run($targets, function ($target) use ($outputs) {
+            return $outputs[$target->langganan_id - 100];
+        });
+        $this->assertSame([], $report['success']);
+        $this->assertCount(count($outputs), $report['failed']);
+        foreach ($report['failed'] as $reason) {
+            $this->assertSame('NO_CONFIRMED_CHANGE', $reason);
+        }
+    }
+
+    public function testOnlyExplicitTrueIsAcceptedAsVerified()
+    {
+        $targets = [(object) ['langganan_id' => 1], (object) ['langganan_id' => 2]];
+        $report = RouterBatchRunner::run($targets, function ($target) {
+            return $target->langganan_id === 1 ? true : 'true';
+        });
+        $this->assertSame([1], $report['success']);
+        $this->assertSame([2 => 'NO_CONFIRMED_CHANGE'], $report['failed']);
     }
 
     public function testEmptyBatchHasNoRouterActions()
