@@ -5,18 +5,69 @@
     "uncertain": 0,
     "invalid": 0,
     "missing_router_data": 0,
-    "shared_cust_id": 0
+    "shared_cust_id": 0,
+    "snapshot": {
+      "collection_id": "SYNTHETIC_202612_01",
+      "period": "2026-12",
+      "captured_at": "2026-12-16T01:10:00+07:00"
+    }
   },
   "router_structure": {
-    "ftth": {"ok": true, "count": 1},
-    "pppoe": {"ok": true, "count": 1},
-    "binding": {"ok": true, "count": 1},
-    "userman": {"ok": true, "count": 1}
+    "ftth": {
+      "ok": true,
+      "count": 1
+    },
+    "pppoe": {
+      "ok": true,
+      "count": 1
+    },
+    "binding": {
+      "ok": true,
+      "count": 1
+    },
+    "userman": {
+      "ok": true,
+      "count": 1
+    },
+    "snapshot": {
+      "collection_id": "SYNTHETIC_202612_01",
+      "period": "2026-12",
+      "captured_at": "2026-12-16T01:11:00+07:00"
+    }
   },
   "router_identity": {
-    "ftth": {"valid": true, "targets": 1, "counts": {"ok": 1}},
-    "pppoe": {"valid": true, "targets": 1, "counts": {"ok": 1}},
-    "binding": {"valid": true, "targets": 1, "counts": {"ok": 1}},
-    "cross_service": {"valid": true, "counts": {"id_lintas_layanan": 0, "target_terdampak": 0}}
+    "ftth": {
+      "valid": true,
+      "targets": 1,
+      "counts": {
+        "ok": 1
+      }
+    },
+    "pppoe": {
+      "valid": true,
+      "targets": 1,
+      "counts": {
+        "ok": 1
+      }
+    },
+    "binding": {
+      "valid": true,
+      "targets": 1,
+      "counts": {
+        "ok": 1
+      }
+    },
+    "cross_service": {
+      "valid": true,
+      "counts": {
+        "id_lintas_layanan": 0,
+        "target_terdampak": 0
+      }
+    },
+    "snapshot": {
+      "collection_id": "SYNTHETIC_202612_01",
+      "period": "2026-12",
+      "captured_at": "2026-12-16T01:12:00+07:00"
+    }
   }
 }
