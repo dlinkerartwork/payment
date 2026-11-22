@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Support\PaymentEffectOutbox;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schema;
 use Tests\TestCase;
 
@@ -65,4 +66,14 @@ class PaymentOutboxMigrationTest extends TestCase
         $migration->down();
         $this->assertFalse(Schema::hasTable('payment_effect_outbox'));
     }
+    public function testMissingTableAuditFailsClosedWithSafeMigrationGuidance()
+    {
+        $this->assertFalse(Schema::hasTable('payment_effect_outbox'));
+        $this->assertSame(1, Artisan::call('payment:outbox-audit'));
+        $output = Artisan::output();
+        $this->assertStringContainsString('migrate:status', $output);
+        $this->assertStringContainsString('Jangan jalankan migrasi pada production', $output);
+        $this->assertFalse(Schema::hasTable('payment_effect_outbox'));
+    }
+
 }
