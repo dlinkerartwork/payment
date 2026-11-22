@@ -9,6 +9,7 @@ use App\Models\Layanan;
 use MikroTik;
 use Illuminate\Support\Str;
 use App\Support\RouterCustomerMatcher;
+use App\Support\RouterStatusCommitter;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use RouterOS\Client;
@@ -25,6 +26,17 @@ class Mikromon
 		
         return $data;
 	}
+    /**
+     * Local status changes only after router operation is acknowledged.
+     * Called by cron paths; --apply is still hard-blocked in command layer.
+     */
+    protected function applyStatusAfterRouter($subscriptionId, $status, callable $routerWrite)
+    {
+        return RouterStatusCommitter::commit($routerWrite, function () use ($subscriptionId, $status) {
+            DB::table('langganan')->where('id', $subscriptionId)->update(['status' => $status]);
+        });
+    }
+
 	public function setMikrotik($arrLgn,$nama_lyn,$status){
 		$info="";
 		$res="";
@@ -52,12 +64,13 @@ class Mikromon
 						if (isset($row['.id']) && RouterCustomerMatcher::matches($comment, $lgn->cust_id)
 							&& RouterCustomerMatcher::uniqueEntryId($response, $lgn->cust_id) === (string) $row['.id']){
 							$id=$row['.id'];
-							$writeResult = MikroTik::setAddressList($id,['disabled'=>$stt]);
-							  
-							$res .=$lgn->cust_id." ".$lgn->nama_layanan." ".$info."\n";
-							DB::table('langganan')
-							->where('id','=',$lgn->langganan_id)
-							->update(['status' => $status]);
+							$ok = $this->applyStatusAfterRouter($lgn->langganan_id, $status,
+								function () use ($id, $stt) {
+									return MikroTik::setAddressList($id, ['disabled' => $stt]) === true;
+								});
+							if ($ok) {
+								$res .= $lgn->cust_id." ".$lgn->nama_layanan." ".$info."\n";
+							}
 							
 							
 						} 	 
@@ -105,21 +118,25 @@ class Mikromon
 						$query = (new Query('/ppp/secret/set'))
 							->equal('.id',  $sc['.id'])
 							->equal('profile', $profile);
-						$client->query($query)->read(); 
-						usleep(20000);
-						foreach($active as $ac){
-							if (isset($ac['comment'], $ac['.id'])&& RouterCustomerMatcher::matches($ac['comment'], $lgn->cust_id)){
-								 
-								$query = (new Query('/ppp/active/remove'))
-									->equal('.id',  $ac['.id']);
-								$client->query($query)->read(); 
-								usleep(20000);
-							}
+						$ok = $this->applyStatusAfterRouter($lgn->langganan_id, $status,
+							function () use ($client, $query, $active, $lgn) {
+								if (!RouterStatusCommitter::routerOsAcknowledged($client->query($query)->read())) {
+									return false;
+								}
+								foreach ($active as $ac) {
+									if (isset($ac['comment'], $ac['.id'])
+										&& RouterCustomerMatcher::matches($ac['comment'], $lgn->cust_id)) {
+										$remove = (new Query('/ppp/active/remove'))->equal('.id', $ac['.id']);
+										if (!RouterStatusCommitter::routerOsAcknowledged($client->query($remove)->read())) {
+											return false;
+										}
+									}
+								}
+								return true;
+							});
+						if ($ok) {
+							$res .= $lgn->cust_id." PPPOE Profil=".$profile." ".$info."\n";
 						}
-						DB::table('langganan')
-						->where('id','=',$lgn->langganan_id)
-						->update(['status' => $status]);
-						$res .=$lgn->cust_id." PPPOE Profil=".$profile." ".$info."\n";
 					} 
 				}
 			}
@@ -159,12 +176,13 @@ class Mikromon
 							$q = (new Query('/ip/hotspot/ip-binding/set'))
 									->equal('.id',  $id)
 									->equal('disabled',  $stt);
-							$client->query($q)->read(); 
-							usleep(20000);
-							DB::table('langganan')
-							->where('id','=',$lgn->langganan_id)
-							->update(['status' => $status]);
-							$res .=$lgn->cust_id." ".$lgn->nama_layanan." ".$info."\n";
+							$ok = $this->applyStatusAfterRouter($lgn->langganan_id, $status,
+								function () use ($client, $q) {
+									return RouterStatusCommitter::routerOsAcknowledged($client->query($q)->read());
+								});
+							if ($ok) {
+								$res .= $lgn->cust_id." ".$lgn->nama_layanan." ".$info."\n";
+							}
 						}
 					}
 				}
@@ -189,12 +207,13 @@ class Mikromon
 						$q = (new Query('/tool/user-manager/user/set'))
 									->equal('numbers',  $lgn->username)
 									->equal('disabled',  $stt);
-						$client->query($q)->read(); 
-						usleep(20000);
-						DB::table('langganan')
-						->where('id','=',$lgn->langganan_id)
-						->update(['status' => $status]);
-						$res .=$lgn->cust_id." ".$lgn->nama_layanan." ".$info."\n";
+						$ok = $this->applyStatusAfterRouter($lgn->langganan_id, $status,
+							function () use ($client, $q) {
+								return RouterStatusCommitter::routerOsAcknowledged($client->query($q)->read());
+							});
+						if ($ok) {
+							$res .= $lgn->cust_id." ".$lgn->nama_layanan." ".$info."\n";
+						}
 					}
 				}
 					 
