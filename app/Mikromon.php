@@ -32,11 +32,16 @@ class Mikromon
      */
     protected function applyStatusAfterRouter($subscriptionId, $status, callable $routerWrite, callable $readBack = null)
     {
+        // Reject invalid targets before issuing any RouterOS write.
+        if (!(is_int($subscriptionId) || is_string($subscriptionId))
+            || preg_match('/^[1-9][0-9]*$/D', (string) $subscriptionId) !== 1
+            || (string) (int) $subscriptionId !== (string) $subscriptionId
+            || !in_array((string) $status, ['0', '1'], true)
+            || !DB::table('langganan')->where('id', (int) $subscriptionId)->exists()) {
+            return false;
+        }
+
         return RouterStatusCommitter::commit($routerWrite, function () use ($subscriptionId, $status) {
-            if (!is_numeric($subscriptionId) || (int) $subscriptionId <= 0
-                || !in_array((int) $status, [0, 1], true)) {
-                return false;
-            }
             DB::table('langganan')->where('id', (int) $subscriptionId)
                 ->update(['status' => (int) $status]);
             // A zero-row update can mean the status was already correct.
