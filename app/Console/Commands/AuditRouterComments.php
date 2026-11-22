@@ -29,6 +29,8 @@ class AuditRouterComments extends Command
 
         $report = RouterCommentIdentityAudit::audit($document);
         $failed = false;
+        $crossService = $report['cross_service'];
+        unset($report['cross_service']);
         foreach ($report as $service => $item) {
             $counts = $item['counts'];
             $this->line(strtoupper($service)
@@ -41,6 +43,11 @@ class AuditRouterComments extends Command
                 . ' | hasil=' . ($item['valid'] ? 'LOLOS_FORMAT' : 'PERLU_PERIKSA'));
             $failed = $failed || !$item['valid'];
         }
+        $this->line('LINTAS_LAYANAN | cust_id_berulang='
+            . $crossService['counts']['id_lintas_layanan']
+            . ' | target_terdampak=' . $crossService['counts']['target_terdampak']
+            . ' | hasil=' . ($crossService['valid'] ? 'TIDAK_ADA' : 'PERLU_REVIEW'));
+        $failed = $failed || !$crossService['valid'];
         $this->warn('Hanya pemeriksaan file lokal. LOLOS_FORMAT bukan persetujuan untuk menjalankan --apply.');
         $this->warn('Jangan bagikan file sumber: komentar dan cust_id asli mungkin mengandung data pribadi.');
         return $failed ? 1 : 0;
