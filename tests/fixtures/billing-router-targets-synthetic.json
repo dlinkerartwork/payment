@@ -1,0 +1,14 @@
+{
+  "billing_targets": {
+    "ftth": ["00499"],
+    "pppoe": ["00500"],
+    "binding": ["00600"],
+    "userman": ["DEMO-USER"]
+  },
+  "router_targets": {
+    "ftth": ["00499"],
+    "pppoe": ["00500"],
+    "binding": ["00600"],
+    "userman": ["DEMO-USER"]
+  }
+}
