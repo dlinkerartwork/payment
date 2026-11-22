@@ -12,10 +12,14 @@ namespace App\Support;
  */
 class RouterStatusCommitter
 {
-    public static function commit(callable $routerWrite, callable $saveStatus)
+    public static function commit(callable $routerWrite, callable $saveStatus, callable $readBack = null)
     {
         // A network/RouterOS exception propagates without any DB write.
         if ($routerWrite() !== true) {
+            return false;
+        }
+
+        if ($readBack !== null && $readBack() !== true) {
             return false;
         }
 
