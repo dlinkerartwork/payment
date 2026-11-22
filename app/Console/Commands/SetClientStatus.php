@@ -420,7 +420,7 @@ class SetClientStatus extends Command
         }
       }
       $report = RouterBatchRunner::run($targets, function ($target) {
-        return (new Mikromon())->setMikrotik(collect([$target]), $target->nama_layanan, 1);
+        return (new Mikromon())->setMikrotik(collect([$target]), $target->nama_layanan, 1, true);
       });
       $this->line('Aktivasi terverifikasi: ' . count($report['success']));
       $this->line('Aktivasi gagal/tidak terverifikasi: ' . count($report['failed']));
