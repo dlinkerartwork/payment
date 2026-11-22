@@ -75,6 +75,31 @@ class PaymentEffectOutbox
             ->update(['status' => $status, 'attempted_at' => now(), 'updated_at' => now()]) === 1;
     }
 
+    /**
+     * Aggregate unresolved items by original creation age, not by retry time.
+     * This intentionally returns counts only: no IDs, usernames or payloads.
+     * An old entry does not imply that the external action should be repeated.
+     */
+    public static function olderThanMinutesCounts($minutes)
+    {
+        if (!is_int($minutes) || $minutes < 1 || $minutes > 525600) {
+            throw new \InvalidArgumentException('Invalid audit age threshold');
+        }
+
+        $cutoff = now()->subMinutes($minutes)->toDateTimeString();
+        $rows = DB::table('payment_effect_outbox')
+            ->select('effect_type', 'status')
+            ->selectRaw('COUNT(*) as aggregate')
+            ->where('created_at', '<=', $cutoff)
+            ->groupBy('effect_type', 'status')
+            ->get();
+        $counts = [];
+        foreach ($rows as $row) {
+            $counts[$row->effect_type][$row->status] = (int) $row->aggregate;
+        }
+        return $counts;
+    }
+
     public static function counts()
     {
         $rows = DB::table('payment_effect_outbox')
