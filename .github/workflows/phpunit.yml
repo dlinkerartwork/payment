@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 20
     env:
       APP_ENV: testing
+      # Public deterministic test-only key, never used for production data.
+      APP_KEY: "base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
       APP_DEBUG: "false"
       DB_CONNECTION: sqlite
       DB_DATABASE: ":memory:"
