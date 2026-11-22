@@ -122,4 +122,17 @@ class RouterStatusCommitterTest extends TestCase
         $this->assertSame(1, $saved);
     }
 
+    public function testFailedDatabasePersistenceRejectsOtherwiseVerifiedRouterOperation()
+    {
+        $writes = 0;
+        $verifies = 0;
+        $this->assertFalse(RouterStatusCommitter::commit(
+            function () use (&$writes) { $writes++; return true; },
+            function () { return false; },
+            function () use (&$verifies) { $verifies++; return true; }
+        ));
+        $this->assertSame(1, $writes);
+        $this->assertSame(1, $verifies);
+    }
+
 }
