@@ -15,9 +15,9 @@ class RouterBatchRunner
         foreach ($targets as $target) {
             $id = (int) $target->langganan_id;
             try {
-                // A blank response means no confirmed operation.
+                // Only an explicit verified boolean is confirmation.
                 $result = $attempt($target);
-                if (!is_string($result) || trim($result) === '') {
+                if ($result !== true) {
                     $report['failed'][$id] = 'NO_CONFIRMED_CHANGE';
                 } else {
                     $report['success'][] = $id;
