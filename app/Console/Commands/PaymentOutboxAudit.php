@@ -16,6 +16,8 @@ class PaymentOutboxAudit extends Command
     {
         if (!Schema::hasTable('payment_effect_outbox')) {
             $this->error('Tabel outbox belum dimigrasi. Tidak ada tindakan router.');
+            $this->line('Periksa php artisan migrate:status pada koneksi saat ini.');
+            $this->warn('Jangan jalankan migrasi pada production; gunakan hanya database staging terisolasi setelah koneksinya diverifikasi.');
             return 1;
         }
         $rawMinutes = (string) $this->option('older-than-minutes');
