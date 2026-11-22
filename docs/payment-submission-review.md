@@ -75,3 +75,53 @@ php vendor/phpunit/phpunit/phpunit
 Kasus baru meliputi efek samping setelah commit, rollback, duplikat
 submission key, kegagalan satu efek tidak menghalangi efek berikut,
 dan penolakan transaksi database bersarang.
+
+## Tahap audit outbox durable, tanpa replay otomatis
+
+Migrasi `2026_11_23_000001_create_payment_effect_outbox_table.php`
+menambahkan `payment_effect_outbox`. Setiap efek yang akan dijalankan
+oleh pembayaran mencatat `submission_key`, jenis efek, ID internal target,
+dan status, **dalam transaksi invoice yang sama**. Informasi seperti
+`cust_id`, nama, username, IP, komentar router, atau kredensial tidak
+disimpan di outbox. Kombinasi submission key, jenis efek, dan target
+dibatasi unique agar satu permintaan tidak menjadwalkan target sama
+dua kali (misalnya beberapa baris prepaid).
+
+Setelah commit, callback lama masih mengupayakan sinkronisasi dan menandai:
+
+- `pending`: rencana sudah tersimpan tetapi tidak ada hasil callback;
+  bisa berarti proses PHP terhenti setelah commit, atau callback belum
+  dieksekusi. **Tidak otomatis diretry**.
+- `attempted_unverified`: jalur MikroTik mengembalikan teks sukses
+  legacy, **belum bukti read-back**.
+- `dispatched_unverified`: job Telegram sudah didispatch, **belum
+  bukti terkirim/diterima**.
+- `needs_review`: respons operasi bermasalah atau exception.
+
+Command **read-only** yang hanya mencetak agregat tanpa target pribadi:
+
+```powershell
+php artisan payment:outbox-audit
+```
+
+Command tidak menghubungi MikroTik, Telegram, atau mengeksekusi ulang
+efek apa pun. Outbox **bukan worker retry otomatis**; semua `pending`
+dan `needs_review` perlu keputusan operator berdasarkan kondisi terkini.
+Jangan mengulang operasi router berdasarkan status outbox saja.
+
+**Penting:** migrasi tabel baru wajib tersedia sebelum kode pembayaran
+yang memanggil outbox diaktifkan. Jangan jalankan migrasi production
+tanpa backup, tinjauan skema, dan prosedur deployment yang disetujui.
+
+```powershell
+php vendor/phpunit/phpunit/phpunit tests/Feature/PaymentEffectOutboxTest.php
+php vendor/phpunit/phpunit/phpunit tests/Feature/PaymentSubmissionRollbackTest.php
+php vendor/phpunit/phpunit/phpunit
+```
+
+**Batasan:** callback tetap berjalan in-process setelah commit, bukan
+worker durable. Status pending tidak cukup untuk memutuskan apakah
+router pernah diubah, sehingga tidak boleh direplay otomatis; temuan
+status ini hanya dapat diaudit secara agregat. Review dan tes pada MariaDB
+staging diperlukan sebelum merge. Cron tanggal 6/16 tetap preview-only
+dan `--apply` tetap terkunci.
