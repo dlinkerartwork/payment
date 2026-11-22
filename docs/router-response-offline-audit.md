@@ -93,3 +93,26 @@ beberapa angka untuk keperluan lain), atau bahwa data langganan terverifikasi.
 Selalu gunakan audit manusia untuk sampel ambigu sebelum mempertimbangkan
 perubahan status router. Command ini tidak mengakses router maupun database
 dan tidak membuka `--apply`.
+
+## 4. Pemeriksaan identitas lintas-layanan
+
+`router:audit-comments` juga menghitung:
+- `id_lintas_layanan`: jumlah `cust_id` unik yang terdapat pada target
+  lebih dari satu kategori (FTTH/PPPoE/BINDING)
+- `target_terdampak`: jumlah kategori-target terdampak, bukan jumlah
+  baris router
+- `IDENTITAS_ROUTER_GANDA` dalam sebuah kategori dapat menyebabkan entri
+  yang sebelumnya terhitung cocok menjadi ambigu jika satu `.id` berulang
+
+Jika target pelanggan yang sama muncul di layanan berbeda, hasilnya
+`PERLU_REVIEW` dan exit code 1. **Ini bukan bukti kesalahan**: pelanggan
+memang mungkin berlangganan beberapa layanan, dan `.id` pada router berbeda
+tidak boleh diasumsikan berada dalam namespace yang sama. Pemeriksaan manual
+diperlukan untuk memastikan kepemilikan tiap layanan dan target operasi.
+Contoh:
+```powershell
+php artisan router:audit-comments tests/fixtures/router-comment-audit-synthetic.json
+```
+
+Seluruh audit bekerja pada file lokal saja; tidak ada koneksi router, query
+database, atau perubahan `--apply`.
