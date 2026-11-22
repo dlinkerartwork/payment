@@ -29,10 +29,18 @@ class BillingReadinessReportTest extends TestCase
                 ],
             ],
             'target_reconciliation' => [
-                'ftth' => ['valid' => true, 'counts' => ['billing' => 1, 'router' => 1]],
-                'pppoe' => ['valid' => true, 'counts' => ['billing' => 1, 'router' => 1]],
-                'binding' => ['valid' => true, 'counts' => ['billing' => 1, 'router' => 1]],
-                'userman' => ['valid' => true, 'counts' => ['billing' => 1, 'router' => 1]],
+                'ftth' => ['valid' => true, 'counts' => ['billing' => 1, 'router' => 1,
+                    'missing' => 0, 'extra' => 0, 'duplicate_billing' => 0,
+                    'duplicate_router' => 0, 'invalid' => 0]],
+                'pppoe' => ['valid' => true, 'counts' => ['billing' => 1, 'router' => 1,
+                    'missing' => 0, 'extra' => 0, 'duplicate_billing' => 0,
+                    'duplicate_router' => 0, 'invalid' => 0]],
+                'binding' => ['valid' => true, 'counts' => ['billing' => 1, 'router' => 1,
+                    'missing' => 0, 'extra' => 0, 'duplicate_billing' => 0,
+                    'duplicate_router' => 0, 'invalid' => 0]],
+                'userman' => ['valid' => true, 'counts' => ['billing' => 1, 'router' => 1,
+                    'missing' => 0, 'extra' => 0, 'duplicate_billing' => 0,
+                    'duplicate_router' => 0, 'invalid' => 0]],
                 'overall' => ['valid' => true, 'billing_total' => 4],
             ],
         ];
@@ -113,6 +121,26 @@ class BillingReadinessReportTest extends TestCase
         $this->assertContains('SNAPSHOT_BILLING_WAKTU_INVALID', $report['issues']);
         $this->assertContains('SNAPSHOT_ROUTER_IDENTITY_KOLEKSI_INVALID', $report['issues']);
         $this->assertFalse($report['apply_allowed']);
+    }
+
+    public function testForgedCleanFlagCannotHideNonzeroReconciliationErrors()
+    {
+        $data = $this->withSnapshotMetadata($this->clean());
+        $data['target_reconciliation']['ftth']['valid'] = true;
+        $data['target_reconciliation']['ftth']['counts']['missing'] = 2;
+        $result = BillingReadinessReport::evaluate($data);
+        $this->assertContains('REKONSILIASI_FTTH_PERLU_REVIEW', $result['issues']);
+        $this->assertFalse($result['apply_allowed']);
+    }
+
+    public function testOmittedAndInvalidReconciliationNumbersFailClosed()
+    {
+        $data = $this->withSnapshotMetadata($this->clean());
+        unset($data['target_reconciliation']['pppoe']['counts']['duplicate_router']);
+        $data['target_reconciliation']['binding']['counts']['invalid'] = '0';
+        $result = BillingReadinessReport::evaluate($data);
+        $this->assertContains('REKONSILIASI_PPPOE_PERLU_REVIEW', $result['issues']);
+        $this->assertContains('REKONSILIASI_BINDING_PERLU_REVIEW', $result['issues']);
     }
 
     public function testMismatchedReconciliationTotalIsFlagged()
