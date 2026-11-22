@@ -168,6 +168,9 @@ class BillingCronSelectionTest extends TestCase
         $this->assertSame([1, 2], array_map(function ($item) {
             return (int) $item->id;
         }, $targets));
+        $this->assertSame([1, 2], array_map(function ($item) {
+            return (int) $item->langganan_id;
+        }, $targets));
         $this->assertSame(1, (int) DB::table('langganan')->where('id', 1)->value('status'));
     }
     public function testDaySixteenReceiptCutoffExcludesExactAndLaterPayments()
