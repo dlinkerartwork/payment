@@ -532,4 +532,39 @@ class BillingCronSelectionTest extends TestCase
         $this->assertSame(0, (int) DB::table('langganan')->where('id', 1)->value('status'));
     }
 
+    public function testMissingSubscriptionIsRejectedBeforeRouterWrite()
+    {
+        $this->subscription(1, 1);
+        $stub = new class extends \App\Mikromon {
+            public function simulate($id, $status, callable $write, callable $verify)
+            {
+                return $this->applyStatusAfterRouter($id, $status, $write, $verify);
+            }
+        };
+        $writes = 0;
+        $this->assertFalse($stub->simulate(999, 0,
+            function () use (&$writes) { $writes++; return true; },
+            function () { return true; }
+        ));
+        $this->assertSame(0, $writes);
+    }
+
+    public function testInvalidStatusRejectedBeforeRouterWrite()
+    {
+        $this->subscription(1, 1);
+        $stub = new class extends \App\Mikromon {
+            public function simulate($id, $status, callable $write, callable $verify)
+            {
+                return $this->applyStatusAfterRouter($id, $status, $write, $verify);
+            }
+        };
+        $writes = 0;
+        $this->assertFalse($stub->simulate(1, 2,
+            function () use (&$writes) { $writes++; return true; },
+            function () { return true; }
+        ));
+        $this->assertSame(0, $writes);
+        $this->assertSame(1, (int) DB::table('langganan')->where('id', 1)->value('status'));
+    }
+
 }
