@@ -14,6 +14,7 @@ use Carbon\Carbon;
 use App\Models\Setting;
 use Auth;
 use App\Mikromon;
+use App\Support\PaymentEffectOutbox;
 use Illuminate\Support\Str;
 use Illuminate\Support\Arr;
 use laravelcollective\remote;
@@ -71,25 +72,46 @@ class InputPaymentController extends Controller
         return $response;
     }
 
-    private function deferRouterUpdate($subscriptionId, $custId, $username)
+    private function deferRouterUpdate($submissionKey, $subscriptionId, $custId, $username)
     {
         if (!$this->shouldUpdateMikrotik()) {
             return;
         }
-        $this->postCommitActions[] = function () use ($subscriptionId, $custId, $username) {
-            // Legacy router API returns text rather than verified state.
-            // Do not treat this return value as authorization for cron --apply.
-            $result = (new Mikromon())->updateMikrotik($subscriptionId, $custId, 1, $username);
-            if (!is_string($result) || strpos($result, 'success,') !== 0) {
-                \Log::warning('Payment post-commit router response was not successful');
+        // This insert is part of the invoice transaction and survives a
+        // process crash after commit. Never automatically replay router writes.
+        if (!PaymentEffectOutbox::record($submissionKey, PaymentEffectOutbox::ROUTER, $subscriptionId)) {
+            return;
+        }
+        $this->postCommitActions[] = function () use ($submissionKey, $subscriptionId, $custId, $username) {
+            $status = 'needs_review';
+            try {
+                $result = (new Mikromon())->updateMikrotik($subscriptionId, $custId, 1, $username);
+                if (is_string($result) && strpos($result, 'success,') === 0) {
+                    // Legacy success text does NOT prove a router read-back.
+                    $status = 'attempted_unverified';
+                } else {
+                    \Log::warning('Payment post-commit router response requires review');
+                }
+            } finally {
+                PaymentEffectOutbox::mark($submissionKey, PaymentEffectOutbox::ROUTER, $subscriptionId, $status);
             }
         };
     }
 
-    private function deferTelegramNotification($invoiceId)
+    private function deferTelegramNotification($submissionKey, $invoiceId)
     {
-        $this->postCommitActions[] = function () use ($invoiceId) {
-            dispatch(new SendGroupTelegramJob($invoiceId));
+        if (!PaymentEffectOutbox::record($submissionKey, PaymentEffectOutbox::TELEGRAM, $invoiceId)) {
+            return;
+        }
+        $this->postCommitActions[] = function () use ($submissionKey, $invoiceId) {
+            $status = 'needs_review';
+            try {
+                dispatch(new SendGroupTelegramJob($invoiceId));
+                // Dispatch is not proof that a recipient got the message.
+                $status = 'dispatched_unverified';
+            } finally {
+                PaymentEffectOutbox::mark($submissionKey, PaymentEffectOutbox::TELEGRAM, $invoiceId, $status);
+            }
         };
     }
 
@@ -270,7 +292,7 @@ class InputPaymentController extends Controller
 				$invoice->received_at = Carbon::now();
 				$invoice->billing_period = Carbon::parse($invoice->payment_date)->startOfMonth()->toDateString();
 				$invoice->save();
-				$this->deferRouterUpdate($langganan_id[$i], $customer->cust_id, $langganan->username);
+				$this->deferRouterUpdate($request->input('submission_key'), $langganan_id[$i], $customer->cust_id, $langganan->username);
 				array_push($nomor, $invoice->nomor); 
 				
 				array_push($invoices,$invoice);
@@ -302,7 +324,7 @@ class InputPaymentController extends Controller
 			$invoice->received_at = Carbon::now();
 			$invoice->billing_period = Carbon::parse($invoice->payment_date)->startOfMonth()->toDateString();
 			$invoice->save();
-			$this->deferRouterUpdate($request->langganan_id, $customer->cust_id, $langganan->username);
+			$this->deferRouterUpdate($request->input('submission_key'), $request->langganan_id, $customer->cust_id, $langganan->username);
 			 
 			array_push($nomor, $invoice->nomor);
 			array_push($invoices,$invoice);
@@ -313,7 +335,7 @@ class InputPaymentController extends Controller
 			&& (int) Carbon::now()->format('d') <= 20
 			&& !empty($invoices)) {
 			// One job per receipt, not per subscription or prepaid month.
-			$this->deferTelegramNotification($invoices[0]->id);
+			$this->deferTelegramNotification($request->input('submission_key'), $invoices[0]->id);
 		}
 
 		$pageConfigs = Helper::getPageConfigs();
@@ -558,7 +580,7 @@ $text .= '
 				$langganan = Langganan::find($langganan_id[$j]);
 				$langganan->status=1;
 				$langganan->save();
-				$this->deferRouterUpdate($langganan_id[$j], $customer->cust_id, $langganan->username);
+				$this->deferRouterUpdate($request->input('submission_key'), $langganan_id[$j], $customer->cust_id, $langganan->username);
 			}
 			 
 			
@@ -573,7 +595,7 @@ $text .= '
 			&& (int) Carbon::now()->format('d') <= 20
 			&& !empty($invoices)) {
 			// One job per receipt, not per subscription or prepaid month.
-			$this->deferTelegramNotification($invoices[0]->id);
+			$this->deferTelegramNotification($request->input('submission_key'), $invoices[0]->id);
 		}
 
 		$pageConfigs = Helper::getPageConfigs();
