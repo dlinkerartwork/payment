@@ -21,12 +21,12 @@ class PaymentOutboxAudit extends Command
         $counts = PaymentEffectOutbox::counts();
         $this->line('AUDIT_OUTBOX=READ_ONLY | router_write=NO | retry=NO');
         foreach ([PaymentEffectOutbox::ROUTER, PaymentEffectOutbox::TELEGRAM] as $type) {
-            foreach (['pending', 'attempted_unverified', 'dispatched_unverified', 'needs_review'] as $status) {
+            foreach (['pending', 'in_progress_unverified', 'attempted_unverified', 'dispatched_unverified', 'needs_review'] as $status) {
                 $this->line(strtoupper($type) . ' | ' . strtoupper($status)
                     . '=' . (int) ($counts[$type][$status] ?? 0));
             }
         }
-        $this->warn('Semua efek eksternal belum otomatis terverifikasi. Jangan retry atau isolir otomatis.');
+        $this->warn('Efek IN_PROGRESS_UNVERIFIED bisa sudah menyentuh router. Semua efek eksternal belum otomatis terverifikasi. Jangan retry atau isolir otomatis.');
         return 0;
     }
 }
