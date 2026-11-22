@@ -83,6 +83,12 @@ class InputPaymentController extends Controller
             return;
         }
         $this->postCommitActions[] = function () use ($submissionKey, $subscriptionId, $custId, $username) {
+            // Claim before network/dispatch. A crashed attempt remains
+            // in_progress_unverified and must never be replayed blindly.
+            if (!PaymentEffectOutbox::claim($submissionKey, PaymentEffectOutbox::ROUTER, $subscriptionId)) {
+                \Log::warning('Payment post-commit effect could not be claimed');
+                return;
+            }
             $status = 'needs_review';
             try {
                 $result = (new Mikromon())->updateMikrotik($subscriptionId, $custId, 1, $username);
@@ -104,6 +110,12 @@ class InputPaymentController extends Controller
             return;
         }
         $this->postCommitActions[] = function () use ($submissionKey, $invoiceId) {
+            // Claim before network/dispatch. A crashed attempt remains
+            // in_progress_unverified and must never be replayed blindly.
+            if (!PaymentEffectOutbox::claim($submissionKey, PaymentEffectOutbox::TELEGRAM, $invoiceId)) {
+                \Log::warning('Payment post-commit effect could not be claimed');
+                return;
+            }
             $status = 'needs_review';
             try {
                 dispatch(new SendGroupTelegramJob($invoiceId));
