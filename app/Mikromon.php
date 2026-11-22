@@ -68,9 +68,10 @@ class Mikromon
 								function () use ($id, $stt) {
 									return MikroTik::setAddressList($id, ['disabled' => $stt]) === true;
 								},
-								function () use ($id, $stt) {
+								function () use ($id, $stt, $lgn) {
 									$latest = MikroTik::firewallAddressList('isolir-ftth');
-									return RouterStatusCommitter::entryHasValue($latest, $id, 'disabled', $stt);
+									return RouterCustomerMatcher::uniqueEntryId($latest, $lgn->cust_id) === (string) $id
+										&& RouterStatusCommitter::entryHasValue($latest, $id, 'disabled', $stt);
 								});
 							if ($ok) {
 								$res .= $lgn->cust_id." ".$lgn->nama_layanan." ".$info."\n";
@@ -138,11 +139,12 @@ class Mikromon
 								}
 								return true;
 							},
-							function () use ($client, $sc, $profile) {
+							function () use ($client, $sc, $profile, $lgn) {
 								$latest = $client->query(new Query('/ppp/secret/print'))->read();
-								return RouterStatusCommitter::entryHasValue(
-									$latest, $sc['.id'], 'profile', $profile
-								);
+								return RouterCustomerMatcher::uniqueEntryId($latest, $lgn->cust_id) === (string) $sc['.id']
+									&& RouterStatusCommitter::entryHasValue(
+										$latest, $sc['.id'], 'profile', $profile
+									);
 							});
 						if ($ok) {
 							$res .= $lgn->cust_id." PPPOE Profil=".$profile." ".$info."\n";
@@ -190,9 +192,10 @@ class Mikromon
 								function () use ($client, $q) {
 									return RouterStatusCommitter::routerOsAcknowledged($client->query($q)->read());
 								},
-								function () use ($client, $id, $stt) {
+								function () use ($client, $id, $stt, $lgn) {
 									$latest = $client->query(new Query('/ip/hotspot/ip-binding/print'))->read();
-									return RouterStatusCommitter::entryHasValue($latest, $id, 'disabled', $stt);
+									return RouterCustomerMatcher::uniqueEntryId($latest, $lgn->cust_id) === (string) $id
+										&& RouterStatusCommitter::entryHasValue($latest, $id, 'disabled', $stt);
 								});
 							if ($ok) {
 								$res .= $lgn->cust_id." ".$lgn->nama_layanan." ".$info."\n";
