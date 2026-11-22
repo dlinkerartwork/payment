@@ -21,6 +21,7 @@ class RouterStatusCommitterTest extends TestCase
         $this->assertFalse(RouterStatusCommitter::routerOsAcknowledged([['!trap' => '']]));
         $this->assertFalse(RouterStatusCommitter::routerOsAcknowledged([['!fatal' => '']]));
         $this->assertFalse(RouterStatusCommitter::routerOsAcknowledged([['error' => 'failure']]));
+        $this->assertFalse(RouterStatusCommitter::routerOsAcknowledged(['!trap' => 'failure']));
     }
 
     public function testStatusCallbackIsNeverInvokedOnRejectedRouterWrite()
