@@ -185,3 +185,54 @@ php vendor/phpunit/phpunit/phpunit tests/Feature/BillingReadinessCommandTest.php
 ```
 
 **Keputusan tetap BLOCKED, exit code 1, dan --apply tidak pernah dibuka.**
+
+## 7. Konsistensi manifest kandidat pembayaran versus target router
+
+Gunakan `billing:audit-router-targets` untuk membandingkan dua daftar yang
+**disiapkan dan diperiksa secara independen di komputer lokal**. Command ini
+TIDAK membuka DB maupun koneksi router. Kedua daftar tidak boleh disusun hanya
+dengan menyalin satu daftar ke daftar lainnya karena hasil akan tampak cocok
+tanpa benar-benar membuktikan pemetaan identitas.
+
+```powershell
+php artisan billing:audit-router-targets tests/fixtures/billing-router-targets-synthetic.json
+php vendor/phpunit/phpunit/phpunit tests/Unit/BillingRouterTargetAuditTest.php
+php vendor/phpunit/phpunit/phpunit tests/Feature/BillingRouterTargetAuditCommandTest.php
+```
+
+Struktur JSON lokal:
+```json
+{
+  "billing_targets": {
+    "ftth": ["00499"],
+    "pppoe": ["00500"],
+    "binding": ["00600"],
+    "userman": ["DEMO-USER"]
+  },
+  "router_targets": {
+    "ftth": ["00499"],
+    "pppoe": ["00500"],
+    "binding": ["00600"],
+    "userman": ["DEMO-USER"]
+  }
+}
+```
+
+Gunakan string untuk seluruh ID pelanggan guna mempertahankan nol awal.
+Untuk `userman`, kedua daftar memuat **username**, bukan `cust_id`.
+Username dicocokkan persis (case-sensitive). Manifest harus disimpan **di
+luar Git/repository**, tidak boleh diunggah atau dibagikan karena dapat
+memuat data pelanggan. Command hanya mencetak angka agregat per layanan.
+
+Auditor menolak nilai tidak valid, target ganda, target hilang, target
+tambahan, perpindahan kategori layanan, dan semua kategori kosong.
+Kecocokan daftar adalah `COCOK_FORMAT`, **bukan** bukti bahwa target
+benar-benar ada, adalah langganan yang tepat, punya tarif benar atau layak
+diisolir. `router_targets` dalam file adalah data masukan yang disediakan
+manusia, bukan hasil pembacaan MikroTik oleh command.
+
+Ringkasan dari audit ini dapat dijadikan bagian `target_reconciliation`
+pada file `billing:readiness`, bersama metadata snapshot koleksi/periode/
+timestamp yang sesuai. Hitungan kandidat keseluruhan harus sama dengan
+`billing.candidates`. Laporan kesiapan tetap `BLOCKED` dan exit code 1
+meskipun seluruh daftar sintetis cocok. Tidak ada akses `--apply`.
