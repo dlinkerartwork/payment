@@ -125,3 +125,30 @@ router pernah diubah, sehingga tidak boleh direplay otomatis; temuan
 status ini hanya dapat diaudit secara agregat. Review dan tes pada MariaDB
 staging diperlukan sebelum merge. Cron tanggal 6/16 tetap preview-only
 dan `--apply` tetap terkunci.
+
+## Pengaman klaim sebelum operasi eksternal
+
+Setelah commit, setiap efek terlebih dahulu memanggil
+`PaymentEffectOutbox::claim()` untuk memindahkan satu entri
+`pending` menjadi `in_progress_unverified` melalui update
+bersyarat. Hanya satu pemanggil yang boleh berhasil mengklaim
+entri tersebut. Jika klaim gagal, operasi router atau Telegram
+**tidak dijalankan**.
+
+Status `in_progress_unverified` berarti proses telah mengklaim
+pekerjaan tetapi belum menyelesaikan pencatatan hasilnya; mungkin
+belum menghubungi perangkat, sedang berjalan, atau sudah
+mengubah perangkat lalu crash. Audit `payment:outbox-audit`
+menampilkan agregat kategori ini tanpa membocorkan identitas.
+**Jangan otomatis mengulanginya.**
+
+Setelah pemanggilan selesai, hanya entri
+`in_progress_unverified` boleh berpindah ke
+`attempted_unverified`, `dispatched_unverified` atau
+`needs_review`. Status akhir tidak bisa diklaim lagi.
+Tes regresi menutup skenario klaim ganda, finalisasi tanpa
+klaim, dan crash yang menyisakan status tidak pasti.
+
+Pencatatan ini bukan bukti keberhasilan router dan bukan
+rekonsiliasi otomatis. Tidak ada worker, scheduled retry,
+atau perubahan pada kunci `--apply`.
