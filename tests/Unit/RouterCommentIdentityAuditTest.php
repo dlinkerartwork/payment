@@ -22,10 +22,11 @@ class RouterCommentIdentityAuditTest extends TestCase
     public function testExactUniqueTokensPass()
     {
         $report = RouterCommentIdentityAudit::audit($this->fixture());
-        foreach ($report as $entry) {
-            $this->assertTrue($entry['valid']);
-            $this->assertSame(1, $entry['counts']['ok']);
+        foreach (['ftth', 'pppoe', 'binding'] as $service) {
+            $this->assertTrue($report[$service]['valid']);
+            $this->assertSame(1, $report[$service]['counts']['ok']);
         }
+        $this->assertTrue($report['cross_service']['valid']);
     }
 
     public function testSimilarNumericIdsAreNotConfused()
@@ -91,4 +92,43 @@ class RouterCommentIdentityAuditTest extends TestCase
         $this->assertStringNotContainsString('PRIVATE CUSTOMER DATA', $report);
         $this->assertStringNotContainsString('*A', $report);
     }
+    public function testCustomerIdAppearingInTwoServicesIsFlaggedForManualReview()
+    {
+        $data = $this->fixture();
+        $data['pppoe'][0]['comment'] = '00499 PPP';
+        $data['targets']['pppoe'] = ['00499'];
+        $report = RouterCommentIdentityAudit::audit($data);
+
+        $this->assertTrue($report['ftth']['valid']);
+        $this->assertTrue($report['pppoe']['valid']);
+        $this->assertFalse($report['cross_service']['valid']);
+        $this->assertSame(1, $report['cross_service']['counts']['id_lintas_layanan']);
+        $this->assertSame(2, $report['cross_service']['counts']['target_terdampak']);
+        $this->assertStringNotContainsString('00499', json_encode($report));
+    }
+
+    public function testSameRouterIdDuplicatedOnNonmatchingRowIsAmbiguous()
+    {
+        $data = $this->fixture();
+        $data['ftth'][] = ['.id' => '*A', 'comment' => '99999 OTHER'];
+        $report = RouterCommentIdentityAudit::audit($data);
+        $this->assertFalse($report['ftth']['valid']);
+        $this->assertSame(0, $report['ftth']['counts']['ok']);
+        $this->assertSame(1, $report['ftth']['counts']['ambiguous']);
+    }
+
+    public function testCrossServiceCountsUniqueCustomerNotRepeatedRows()
+    {
+        $data = $this->fixture();
+        $data['targets']['ftth'] = ['00499', '00499'];
+        $data['pppoe'][0]['comment'] = '00499';
+        $data['targets']['pppoe'] = ['00499'];
+        $data['binding'][0]['comment'] = '00499';
+        $data['targets']['binding'] = ['00499'];
+        $report = RouterCommentIdentityAudit::audit($data);
+        $this->assertSame(1, $report['cross_service']['counts']['id_lintas_layanan']);
+        $this->assertSame(3, $report['cross_service']['counts']['target_terdampak']);
+        $this->assertSame(2, $report['ftth']['counts']['shared_target']);
+    }
+
 }
