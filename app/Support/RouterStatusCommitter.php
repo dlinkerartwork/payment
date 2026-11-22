@@ -34,6 +34,11 @@ class RouterStatusCommitter
             return false;
         }
         if (is_array($reply)) {
+            if (array_key_exists('!trap', $reply) || array_key_exists('!fatal', $reply)
+                || array_key_exists('trap', $reply) || array_key_exists('error', $reply)
+                || array_key_exists('message', $reply)) {
+                return false;
+            }
             foreach ($reply as $item) {
                 if (is_array($item) && (
                     isset($item['!trap']) || isset($item['!fatal'])
