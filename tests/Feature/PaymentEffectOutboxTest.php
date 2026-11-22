@@ -150,4 +150,55 @@ class PaymentEffectOutboxTest extends TestCase
         $this->assertFalse(PaymentEffectOutbox::claim($this->key(), PaymentEffectOutbox::ROUTER, 12345));
     }
 
+    public function testAgeAuditCountsOnlyOldEntriesWithoutIdentifiersOrWrites()
+    {
+        DB::transaction(function () {
+            PaymentEffectOutbox::record($this->key(), PaymentEffectOutbox::ROUTER, 12345);
+            PaymentEffectOutbox::record($this->key(), PaymentEffectOutbox::TELEGRAM, 67890);
+        });
+        DB::table('payment_effect_outbox')->where('target_id', 12345)
+            ->update(['created_at' => now()->subMinutes(75)]);
+        $this->assertTrue(PaymentEffectOutbox::claim($this->key(), PaymentEffectOutbox::ROUTER, 12345));
+
+        $this->assertSame(0, Artisan::call('payment:outbox-audit', ['--older-than-minutes' => '30']));
+        $output = Artisan::output();
+        $this->assertStringContainsString('LEBIH_TUA | ROUTER_ACTIVATE | IN_PROGRESS_UNVERIFIED=1', $output);
+        $this->assertStringContainsString('LEBIH_TUA | TELEGRAM_NOTICE | PENDING=0', $output);
+        $this->assertStringContainsString('JUMLAH_REVIEW_MANUAL=1', $output);
+        $this->assertStringNotContainsString('12345', $output);
+        $this->assertStringNotContainsString('67890', $output);
+        $this->assertStringNotContainsString($this->key(), $output);
+        $this->assertSame('in_progress_unverified',
+            DB::table('payment_effect_outbox')->where('target_id', 12345)->value('status'));
+        $this->assertSame('pending',
+            DB::table('payment_effect_outbox')->where('target_id', 67890)->value('status'));
+    }
+
+    public function testInvalidAuditAgeFailsWithoutChangingData()
+    {
+        DB::transaction(function () {
+            PaymentEffectOutbox::record($this->key(), PaymentEffectOutbox::ROUTER, 12);
+        });
+        foreach (['0', '-1', 'abc', '525601', '1.5'] as $invalid) {
+            $this->assertSame(1, Artisan::call('payment:outbox-audit',
+                ['--older-than-minutes' => $invalid]));
+            $this->assertStringContainsString('Audit dibatalkan', Artisan::output());
+        }
+        $this->assertSame('pending', DB::table('payment_effect_outbox')->value('status'));
+    }
+
+    public function testAgedCountSeparatesTypesAndUnverifiedStates()
+    {
+        DB::transaction(function () {
+            PaymentEffectOutbox::record($this->key(), PaymentEffectOutbox::ROUTER, 12);
+            PaymentEffectOutbox::record($this->key(), PaymentEffectOutbox::TELEGRAM, 13);
+        });
+        DB::table('payment_effect_outbox')->update(['created_at' => now()->subDays(2)]);
+        $this->assertTrue(PaymentEffectOutbox::claim($this->key(), PaymentEffectOutbox::TELEGRAM, 13));
+        $this->assertTrue(PaymentEffectOutbox::mark($this->key(), PaymentEffectOutbox::TELEGRAM, 13, 'dispatched_unverified'));
+        $counts = PaymentEffectOutbox::olderThanMinutesCounts(30);
+        $this->assertSame(1, $counts[PaymentEffectOutbox::ROUTER]['pending']);
+        $this->assertSame(1, $counts[PaymentEffectOutbox::TELEGRAM]['dispatched_unverified']);
+    }
+
 }
