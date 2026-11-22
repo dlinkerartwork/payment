@@ -39,7 +39,8 @@ class RouterResponseAudit
                     foreach ($fields as $field) {
                         if (!array_key_exists($field, $row)
                             || !is_scalar($row[$field])
-                            || trim((string) $row[$field]) === '') {
+                            || ($row[$field] !== false && trim((string) $row[$field]) === '')
+                            || ($row[$field] === false && $field !== 'disabled')) {
                             $issues[] = 'FIELD_' . self::fieldLabel($field) . '_TIDAK_VALID';
                         }
                     }
@@ -54,9 +55,11 @@ class RouterResponseAudit
                     }
                     if (in_array('disabled', $fields, true)
                         && isset($row['disabled'])
-                        && !in_array(strtolower((string) $row['disabled']),
+                        && !in_array(is_bool($row['disabled'])
+                            ? ($row['disabled'] ? 'true' : 'false')
+                            : strtolower((string) $row['disabled']),
                             ['yes', 'no', 'true', 'false'], true)) {
-                        $issues[] = 'DISABLED_TIDAK_DIkenal';
+                        $issues[] = 'DISABLED_TIDAK_DIKENAL';
                     }
                 }
             }
