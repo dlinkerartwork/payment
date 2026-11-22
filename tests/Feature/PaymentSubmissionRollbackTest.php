@@ -224,8 +224,10 @@ class PaymentSubmissionRollbackTest extends TestCase
 
     public function testMissingInvoiceTimingColumnsBlocksBeforePayment()
     {
-        Schema::table('invoice', function (Blueprint $table) {
-            $table->dropColumn('received_at');
+        Schema::dropIfExists('invoice');
+        Schema::create('invoice', function (Blueprint $table) {
+            $table->increments('id');
+            $table->date('billing_period')->nullable();
         });
 
         $controller = new InputPaymentController();
