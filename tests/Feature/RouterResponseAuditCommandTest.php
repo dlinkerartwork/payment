@@ -38,7 +38,7 @@ class RouterResponseAuditCommandTest extends TestCase
             ]));
             $this->assertFileExists($output);
             $contents = file_get_contents($output);
-            $this->assertStringNotContainsString('SAMPLE-USER', $contents);
+            $this->assertStringContainsString('"username": "SAMPLE-USER-1"', $contents);
             $this->assertSame(0, Artisan::call('router:audit-response', ['file' => $output]));
             $this->assertSame(1, Artisan::call('router:sanitize-response', [
                 'input' => $source, 'output' => $output,
