@@ -255,3 +255,24 @@ angka keliru. Tidak ada eksekusi jaringan maupun izin membuka `--apply`.
 php vendor/phpunit/phpunit/phpunit tests/Unit/BillingReadinessReportTest.php
 php artisan billing:readiness tests/fixtures/billing-readiness-synthetic.json
 ```
+
+## 9. Bukti keberhasilan operasi router pada batch cron
+
+Jalur eksekusi cron tanggal 6 dan 16 (yang **masih dikunci**) kini meminta
+`Mikromon::setMikrotik(..., true)` mengembalikan **boolean `true`** untuk
+perubahan router yang telah diakui, dibaca ulang, dan dicatat ke database.
+`RouterBatchRunner` menolak semua string, termasuk teks `success` atau
+`error`, serta angka, null, dan array. Pada respons gagal/ambigu, status
+batch dicatat sebagai `NO_CONFIRMED_CHANGE`; exception router dicatat
+`ROUTER_EXCEPTION` tanpa isi exception atau kredensial.
+
+Parameter opsional `$returnVerified = false` mempertahankan format teks
+lama untuk pemanggil `setMikrotik` yang bukan cron. Jalur cron memakai
+modus boolean dengan satu target langganan per panggilan. Hasilnya masih
+belum diuji pada perangkat nyata dan **tidak boleh** digunakan untuk
+membuka `--apply`.
+
+```powershell
+php vendor/phpunit/phpunit/phpunit tests/Unit/RouterBatchRunnerTest.php
+php vendor/phpunit/phpunit/phpunit tests/Feature/BillingCronSelectionTest.php
+```
