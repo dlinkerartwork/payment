@@ -72,6 +72,7 @@ class PaymentEffectOutboxTest extends TestCase
         DB::transaction(function () {
             PaymentEffectOutbox::record($this->key(), PaymentEffectOutbox::ROUTER, 12);
         });
+        $this->assertTrue(PaymentEffectOutbox::claim($this->key(), PaymentEffectOutbox::ROUTER, 12));
         $this->assertTrue(PaymentEffectOutbox::mark($this->key(), PaymentEffectOutbox::ROUTER, 12, 'attempted_unverified'));
         $this->assertFalse(PaymentEffectOutbox::mark($this->key(), PaymentEffectOutbox::ROUTER, 12, 'needs_review'));
         $this->assertSame('attempted_unverified', DB::table('payment_effect_outbox')->value('status'));
@@ -111,4 +112,42 @@ class PaymentEffectOutboxTest extends TestCase
         $this->assertStringNotContainsString($this->key(), $output);
         $this->assertSame('pending', DB::table('payment_effect_outbox')->value('status'));
     }
+    public function testClaimIsAtomicAndCannotRepeatSameEffect()
+    {
+        DB::transaction(function () {
+            PaymentEffectOutbox::record($this->key(), PaymentEffectOutbox::ROUTER, 12);
+        });
+        $this->assertTrue(PaymentEffectOutbox::claim($this->key(), PaymentEffectOutbox::ROUTER, 12));
+        $this->assertFalse(PaymentEffectOutbox::claim($this->key(), PaymentEffectOutbox::ROUTER, 12));
+        $this->assertSame('in_progress_unverified', DB::table('payment_effect_outbox')->value('status'));
+        $this->assertNotNull(DB::table('payment_effect_outbox')->value('attempted_at'));
+    }
+
+    public function testFinalizationRequiresPriorClaim()
+    {
+        DB::transaction(function () {
+            PaymentEffectOutbox::record($this->key(), PaymentEffectOutbox::ROUTER, 12);
+        });
+        $this->assertFalse(PaymentEffectOutbox::mark($this->key(), PaymentEffectOutbox::ROUTER, 12, 'needs_review'));
+        $this->assertSame('pending', DB::table('payment_effect_outbox')->value('status'));
+        $this->assertTrue(PaymentEffectOutbox::claim($this->key(), PaymentEffectOutbox::ROUTER, 12));
+        $this->assertTrue(PaymentEffectOutbox::mark($this->key(), PaymentEffectOutbox::ROUTER, 12, 'needs_review'));
+        $this->assertFalse(PaymentEffectOutbox::claim($this->key(), PaymentEffectOutbox::ROUTER, 12));
+        $this->assertSame('needs_review', DB::table('payment_effect_outbox')->value('status'));
+    }
+
+    public function testUncertainInterruptedAttemptAppearsInReadOnlyAudit()
+    {
+        DB::transaction(function () {
+            PaymentEffectOutbox::record($this->key(), PaymentEffectOutbox::ROUTER, 12345);
+        });
+        $this->assertTrue(PaymentEffectOutbox::claim($this->key(), PaymentEffectOutbox::ROUTER, 12345));
+        // Simulate a PHP crash before finalization. No router API call.
+        $this->assertSame(0, Artisan::call('payment:outbox-audit'));
+        $output = Artisan::output();
+        $this->assertStringContainsString('ROUTER_ACTIVATE | IN_PROGRESS_UNVERIFIED=1', $output);
+        $this->assertStringNotContainsString('12345', $output);
+        $this->assertFalse(PaymentEffectOutbox::claim($this->key(), PaymentEffectOutbox::ROUTER, 12345));
+    }
+
 }
