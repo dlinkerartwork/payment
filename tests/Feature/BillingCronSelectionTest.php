@@ -500,4 +500,36 @@ class BillingCronSelectionTest extends TestCase
         $this->assertSame(0, DB::table('invoice')->count());
     }
 
+    public function testVerifiedRouterWriteCannotClaimSuccessForMissingSubscription()
+    {
+        $this->subscription(1, 1);
+        $stub = new class extends \App\Mikromon {
+            public function simulate($id, $status, callable $write, callable $verify)
+            {
+                return $this->applyStatusAfterRouter($id, $status, $write, $verify);
+            }
+        };
+        $this->assertFalse($stub->simulate(999, 0,
+            function () { return true; },
+            function () { return true; }
+        ));
+        $this->assertSame(1, (int) DB::table('langganan')->where('id', 1)->value('status'));
+    }
+
+    public function testAlreadyCorrectPersistedStatusStillCountsAsVerified()
+    {
+        $this->subscription(1, 0);
+        $stub = new class extends \App\Mikromon {
+            public function simulate($id, $status, callable $write, callable $verify)
+            {
+                return $this->applyStatusAfterRouter($id, $status, $write, $verify);
+            }
+        };
+        $this->assertTrue($stub->simulate(1, 0,
+            function () { return true; },
+            function () { return true; }
+        ));
+        $this->assertSame(0, (int) DB::table('langganan')->where('id', 1)->value('status'));
+    }
+
 }
