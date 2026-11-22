@@ -217,3 +217,25 @@ pada MariaDB production. Sebelum deployment, siapkan staging MariaDB
 terisolasi, review indeks dan backup, serta rencana rollback. Jangan
 menjalankan migrasi production hanya karena audit mengembalikan pesan
 tabel belum tersedia.
+
+## Preflight skema pembayaran, sebelum mengubah data
+
+Input pembayaran biasa dan prepaid sekarang melakukan pengecekan
+**read-only** terhadap tabel `payment_submissions`,
+`payment_effect_outbox`, serta kolom `received_at` dan
+`billing_period` pada `invoice` sebelum memulai transaksi.
+Jika tabel/kolom migrasi belum ada, permintaan ditolak dengan pesan
+generik; submission key, invoice, dan pekerjaan router tidak ditulis.
+
+Pemeriksaan ini mencegah *partial deployment* yang diketahui gagal
+pada outbox, namun tidak menggantikan uji kompatibilitas MariaDB,
+verifikasi database tujuan, backup, dan migrasi staging yang disetujui.
+Tidak ada migrasi dijalankan otomatis.
+
+```powershell
+php vendor/phpunit/phpunit/phpunit tests/Feature/PaymentSubmissionRollbackTest.php
+php vendor/phpunit/phpunit/phpunit
+```
+
+Tes regresi memastikan tabel outbox yang hilang dan kolom timing
+invoice yang hilang menggagalkan input sebelum efek apa pun dibuat.
