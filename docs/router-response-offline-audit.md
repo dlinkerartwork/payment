@@ -276,3 +276,31 @@ membuka `--apply`.
 php vendor/phpunit/phpunit/phpunit tests/Unit/RouterBatchRunnerTest.php
 php vendor/phpunit/phpunit/phpunit tests/Feature/BillingCronSelectionTest.php
 ```
+
+## 10. Pengaman batch dan penyimpanan status langganan
+
+Sebelum memanggil operasi RouterOS, `RouterBatchRunner` memeriksa
+seluruh ID langganan. ID ganda tidak diproses (kedua kemunculannya
+ditolak sebagai `DUPLICATE_SUBSCRIPTION_ID`). ID tidak valid atau tidak
+ada dilaporkan `INVALID_SUBSCRIPTION_ID`. Target lainnya tetap
+diproses terpisah jika callback memungkinkan.
+
+`Mikromon::applyStatusAfterRouter` juga menolak status selain 0/1,
+ID tidak valid, dan langganan yang tidak ada **sebelum menulis router**.
+Jalur status cron wajib memberikan callback baca-ulang RouterOS.
+Setelah write diakui dan baca-ulang cocok, pembaruan status database
+diikuti oleh pembacaan ulang status baris tersebut. Jika baris tidak
+ditemukan atau nilai akhir salah, operasi tidak dapat dilaporkan
+sebagai berhasil. DB update yang tidak mengubah nilai karena status
+sudah sama tetap dapat sukses bila nilai tersimpan cocok.
+
+Peringatan: operasi jaringan dan DB tidak transaksional; keberhasilan
+router lalu kegagalan database masih mungkin membuat keadaan keduanya
+berbeda. Pengaman ini **mendeteksi**, tidak otomatis melakukan rollback
+perangkat. `--apply` tetap terkunci.
+
+```powershell
+php vendor/phpunit/phpunit/phpunit tests/Unit/RouterBatchRunnerTest.php
+php vendor/phpunit/phpunit/phpunit tests/Unit/RouterStatusCommitterTest.php
+php vendor/phpunit/phpunit/phpunit tests/Feature/BillingCronSelectionTest.php
+```
