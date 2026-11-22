@@ -38,18 +38,40 @@ class PaymentEffectOutbox
         ]) === 1;
     }
 
-    public static function mark($submissionKey, $type, $targetId, $status)
+    /**
+     * Claim BEFORE an external call. A crash from this point onward is
+     * uncertain, never proof that it is safe to replay automatically.
+     * Only one claimant can move a pending entry to this state.
+     */
+    public static function claim($submissionKey, $type, $targetId)
     {
-        if (!in_array($status, ['attempted_unverified', 'dispatched_unverified', 'needs_review'], true)) {
-            throw new \InvalidArgumentException('Invalid outbox status');
+        if (!in_array($type, [self::ROUTER, self::TELEGRAM], true)) {
+            return false;
         }
-        // Never mark an item that was already attempted. Pending entries
-        // require manual investigation, NOT automatic replay.
         return DB::table('payment_effect_outbox')
             ->where('submission_key', $submissionKey)
             ->where('effect_type', $type)
             ->where('target_id', $targetId)
             ->where('status', 'pending')
+            ->update([
+                'status' => 'in_progress_unverified',
+                'attempted_at' => now(),
+                'updated_at' => now(),
+            ]) === 1;
+    }
+
+    public static function mark($submissionKey, $type, $targetId, $status)
+    {
+        if (!in_array($status, ['attempted_unverified', 'dispatched_unverified', 'needs_review'], true)) {
+            throw new \InvalidArgumentException('Invalid outbox status');
+        }
+        // Only the original claimant can finalize an attempt. An interrupted
+        // in_progress entry requires review and must never be replayed.
+        return DB::table('payment_effect_outbox')
+            ->where('submission_key', $submissionKey)
+            ->where('effect_type', $type)
+            ->where('target_id', $targetId)
+            ->where('status', 'in_progress_unverified')
             ->update(['status' => $status, 'attempted_at' => now(), 'updated_at' => now()]) === 1;
     }
 
