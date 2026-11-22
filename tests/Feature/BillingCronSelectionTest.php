@@ -485,4 +485,19 @@ class BillingCronSelectionTest extends TestCase
         $this->assertSame(1, (int) DB::table('langganan')->where('id', 2)->value('status'));
     }
 
+    public function testBothCronApplyModesRemainLockedWithoutDatabaseChanges()
+    {
+        $this->subscription(1, 1);
+        $this->subscription(2, 0);
+        $before = DB::table('langganan')->orderBy('id')->pluck('status')->all();
+
+        $this->assertSame(1, Artisan::call('payment:check', ['--apply' => true]));
+        $this->assertStringContainsString('DIKUNCI', Artisan::output());
+        $this->assertSame(1, Artisan::call('setstatus:cron', ['--apply' => true]));
+        $this->assertStringContainsString('DIKUNCI', Artisan::output());
+
+        $this->assertSame($before, DB::table('langganan')->orderBy('id')->pluck('status')->all());
+        $this->assertSame(0, DB::table('invoice')->count());
+    }
+
 }
