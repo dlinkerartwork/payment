@@ -11,7 +11,7 @@ class BillingReadinessReportTest extends TestCase
     {
         return [
             'billing' => [
-                'period' => '2026-12', 'candidates' => 3, 'uncertain' => 0,
+                'period' => '2026-12', 'candidates' => 4, 'uncertain' => 0,
                 'invalid' => 0, 'missing_router_data' => 0, 'shared_cust_id' => 0,
             ],
             'router_structure' => [
@@ -28,6 +28,13 @@ class BillingReadinessReportTest extends TestCase
                     'valid' => true, 'counts' => ['id_lintas_layanan' => 0],
                 ],
             ],
+            'target_reconciliation' => [
+                'ftth' => ['valid' => true, 'counts' => ['billing' => 1, 'router' => 1]],
+                'pppoe' => ['valid' => true, 'counts' => ['billing' => 1, 'router' => 1]],
+                'binding' => ['valid' => true, 'counts' => ['billing' => 1, 'router' => 1]],
+                'userman' => ['valid' => true, 'counts' => ['billing' => 1, 'router' => 1]],
+                'overall' => ['valid' => true, 'billing_total' => 4],
+            ],
         ];
     }
 
@@ -38,7 +45,7 @@ class BillingReadinessReportTest extends TestCase
             'period' => '2026-12',
             'captured_at' => '2026-12-16T01:10:00+07:00',
         ];
-        foreach (['billing', 'router_structure', 'router_identity'] as $section) {
+        foreach (['billing', 'router_structure', 'router_identity', 'target_reconciliation'] as $section) {
             $data[$section]['snapshot'] = $stamp;
         }
         return $data;
@@ -105,6 +112,26 @@ class BillingReadinessReportTest extends TestCase
         $report = BillingReadinessReport::evaluate($data);
         $this->assertContains('SNAPSHOT_BILLING_WAKTU_INVALID', $report['issues']);
         $this->assertContains('SNAPSHOT_ROUTER_IDENTITY_KOLEKSI_INVALID', $report['issues']);
+        $this->assertFalse($report['apply_allowed']);
+    }
+
+    public function testMismatchedReconciliationTotalIsFlagged()
+    {
+        $data = $this->withSnapshotMetadata($this->clean());
+        $data['target_reconciliation']['overall']['billing_total'] = 3;
+        $report = BillingReadinessReport::evaluate($data);
+        $this->assertContains('REKONSILIASI_TOTAL_KANDIDAT_TIDAK_COCOK', $report['issues']);
+        $this->assertFalse($report['apply_allowed']);
+    }
+
+    public function testMismatchedServiceAndFourthSnapshotAreFlagged()
+    {
+        $data = $this->withSnapshotMetadata($this->clean());
+        $data['target_reconciliation']['userman']['counts']['router'] = 2;
+        $data['target_reconciliation']['snapshot']['captured_at'] = '2026-12-16T01:20:00+07:00';
+        $report = BillingReadinessReport::evaluate($data);
+        $this->assertContains('REKONSILIASI_USERMAN_PERLU_REVIEW', $report['issues']);
+        $this->assertContains('SNAPSHOT_WAKTU_LEBIH_DARI_5_MENIT', $report['issues']);
         $this->assertFalse($report['apply_allowed']);
     }
 
