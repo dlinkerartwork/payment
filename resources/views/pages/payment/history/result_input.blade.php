@@ -165,9 +165,6 @@ tfoot{
               <table  id="page-length-option" class="display d-none"  >
                 <thead>
                   <tr>
-                    <th style="min-width:100px;"> 
-                        
-                    </th>
                     <th>Nomor</th>
                     <th>Customer ID</th>
                     <th>Nama</th>
@@ -193,7 +190,6 @@ tfoot{
                       $total_semua += $bayarReceipt;
                     @endphp
                     <tr>
-                      <td></td>
                       <td>{{$data->nomor ?: 'Tanpa nomor #'.$data->id}}</td>
                       <td>{{$data->cust_id ?: '-'}}</td>
                       <td>{{$data->nama_customer ?: 'Customer tidak ditemukan'}} ({{$data->alias ?: '-'}})</td>
@@ -233,7 +229,7 @@ tfoot{
                 </tbody>
                 <tfoot>
                   <tr> 
-                    <td class="kolspan" colspan="5" ></td>
+                    <td class="kolspan" colspan="4" ></td>
                     <td>Total</td>
                     <td>{{number_format($total_semua,0,".",",")}}</td>
                     <td></td>
