@@ -104,6 +104,15 @@ tfoot{
 .kolspan{
   width:83% !important;
 }
+.history-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.history-row-actions .btn {
+  flex: 0 0 auto;
+}
 </style>
 
 {{-- page content --}}
@@ -195,12 +204,28 @@ tfoot{
                       <td>{{$receiptItems->map(function ($item) { return \Carbon\Carbon::parse($item->billing_period ?: $item->payment_date)->format('m/Y'); })->unique()->implode(', ')}}</td>
                       <td>{{$data->user_name ?: 'Petugas tidak ditemukan'}}</td>
                       <td>
-                        @can('Payment History Update')
-                          <a class="btn round box-shadow-1 px-2 waves-effect waves-light edit cyan"
-                             href="{{route('payment_history.show',$data->id)}}" title="Lihat seluruh detail invoice">
-                            <i class="material-icons dp48">description</i>
-                          </a>
-                        @endcan
+                        <div class="history-row-actions">
+                          @can('Payment History Read')
+                            <a class="btn round box-shadow-1 px-2 waves-effect waves-light edit cyan"
+                               href="{{route('payment_history.show',$data->id)}}" title="Lihat seluruh detail invoice"
+                               aria-label="Lihat detail invoice">
+                              <i class="material-icons dp48">description</i>
+                            </a>
+                          @endcan
+                          {{-- Direct receipt deletion is restricted to an isolated local test DB.
+                               Production deletion may change MikroTik service state. --}}
+                          @can('Payment History Delete')
+                            @if(app()->environment('local') && DB::connection()->getDatabaseName() === 'payment_test')
+                              <button type="button"
+                                      class="btn round box-shadow-1 px-2 waves-effect waves-light red darken-2"
+                                      title="Hapus seluruh detail nota dari database testing"
+                                      aria-label="Hapus nota"
+                                      onclick="delete_data({{ (int) $data->id }}, {{ (int) $receiptItems->count() }})">
+                                <i class="material-icons dp48">delete_forever</i>
+                              </button>
+                            @endif
+                          @endcan
+                        </div>
                       </td>
                     </tr>
                   @endforeach
@@ -376,32 +401,23 @@ $("#btn_export").on('click',function() {
   $("#form_export").submit();
 });
 
-function delete_data(id) {
+function delete_data(id, detailCount) {
+  var count = Number(detailCount) || 1;
   swal({
-   title: "Anda yakin?",
-   text: "Ingin menghapus Invoice?!",
-   icon: 'warning',
-   dangerMode: true,
-   buttons: {
-     cancel: 'Tidak, Batalkan!',
-     delete: 'Ya, Hapus saja!'
-   }
- }).then(function (willDelete) {
-   if (willDelete) {
-     $("#invoice_delete_id").val(id);
-     $("#form_delete").submit();
-     swal("Invoice berhasil dihapus!", {
-       icon: "success",
-       title: 'Berhasil',
-     });
-   } else {
-     swal("Hapus Invoice dibatalkan!", {
-       title: 'Dibatalkan',
-       icon: "error",
-     });
-   }
- });
-};
+    title: "Hapus nota dari database testing?",
+    text: "Seluruh " + count + " detail pada nota ini akan dihapus dari payment_test. Tindakan ini tidak bisa dibatalkan.",
+    icon: 'warning',
+    dangerMode: true,
+    buttons: {
+      cancel: 'Batal',
+      confirm: 'Ya, Hapus'
+    }
+  }).then(function (willDelete) {
+    if (!willDelete) return;
+    $("#invoice_delete_id").val(id);
+    $("#form_delete").submit();
+  });
+}
 
 
 </script>
