@@ -45,6 +45,22 @@
         overscroll-behavior-x: contain;
     }
 
+    /* Hide main table scrollbar on desktop and mobile without disabling scrolling. */
+    #page-length-option_wrapper .dataTables_scrollBody {
+        overflow-x: auto !important;
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+    }
+    #page-length-option_wrapper .dataTables_scrollBody::-webkit-scrollbar {
+        display: none;
+        width: 0;
+        height: 0;
+    }
+    /* Keep the footer scrollbar visible. */
+    #page-length-option_wrapper .dataTables_scrollFoot {
+        scrollbar-width: thin;
+    }
+
     #page-length-option_wrapper .dataTables_scrollFootInner {
         visibility: visible !important;
     }
