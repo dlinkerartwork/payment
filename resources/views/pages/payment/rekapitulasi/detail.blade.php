@@ -39,7 +39,10 @@
         display: block !important;
         visibility: visible !important;
         width: 100%;
-        overflow: hidden;
+        overflow-x: auto !important;
+        overflow-y: hidden !important;
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior-x: contain;
     }
 
     #page-length-option_wrapper .dataTables_scrollFootInner {
@@ -385,9 +388,15 @@ $(function () {
             tableLayout: 'fixed'
         });
 
+        // Pastikan area footer benar-benar lebih lebar dari viewport mobile.
+        // Gunakan lebar tabel body jika lebih besar dari penjumlahan header.
+        var bodyTable = $wrapper.find('.dataTables_scrollBody table')[0];
+        var bodyWidth = bodyTable ? bodyTable.getBoundingClientRect().width : 0;
+        var scrollWidth = Math.max(totalWidth, bodyWidth);
+
         $footerInner.css({
-            width: totalWidth + 'px',
-            minWidth: totalWidth + 'px'
+            width: scrollWidth + 'px',
+            minWidth: scrollWidth + 'px'
         });
 
         /*
@@ -518,6 +527,12 @@ $(function () {
 
     $foot.on('scroll.rekapSync', function () {
         syncScroll($foot);
+    });
+
+    // Browser/mobile dapat mengubah lebar setelah layout selesai.
+    // Pastikan scrollLeft footer dan body tetap sama ketika tabel digambar ulang.
+    $('#page-length-option').on('draw.dt.rekapSync', function () {
+        syncScroll($body);
     });
 
     syncScroll($body);
