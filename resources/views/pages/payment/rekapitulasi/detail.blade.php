@@ -476,5 +476,52 @@ $(function () {
 
 });
 </script>
+<script>
+$(function () {
+    var $wrapper = $('#page-length-option_wrapper');
+
+    var $body = $wrapper.find('.dataTables_scrollBody');
+    var $foot = $wrapper.find('.dataTables_scrollFoot');
+    var $head = $wrapper.find('.dataTables_scrollHead');
+
+    if (!$body.length || !$foot.length || !$head.length) {
+        return;
+    }
+
+    var syncing = false;
+
+    function syncScroll($source) {
+        if (syncing) return;
+
+        syncing = true;
+
+        var left = $source.scrollLeft();
+
+        if ($source[0] !== $body[0]) {
+            $body.scrollLeft(left);
+        }
+
+        if ($source[0] !== $foot[0]) {
+            $foot.scrollLeft(left);
+        }
+
+        if ($source[0] !== $head[0]) {
+            $head.scrollLeft(left);
+        }
+
+        syncing = false;
+    }
+
+    $body.on('scroll.rekapSync', function () {
+        syncScroll($body);
+    });
+
+    $foot.on('scroll.rekapSync', function () {
+        syncScroll($foot);
+    });
+
+    syncScroll($body);
+});
+</script>
 
 @endsection
