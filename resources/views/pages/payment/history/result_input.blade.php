@@ -113,6 +113,31 @@ input:checked + .slider:before {
   max-width: none !important;
   overflow: visible;
 }
+/* Extra room for DataTables sort arrows, without fixing column widths. */
+#page-length-option_wrapper table.dataTable thead th {
+  padding: 10px 36px 10px 14px !important;
+  min-width: 105px;
+  white-space: nowrap !important;
+}
+/* Long headers need their own comfortable minimum widths. */
+#page-length-option_wrapper table.dataTable thead th:nth-child(2) {
+  min-width: 125px;
+}
+#page-length-option_wrapper table.dataTable thead th:nth-child(3),
+#page-length-option_wrapper table.dataTable thead th:nth-child(4) {
+  min-width: 190px;
+}
+#page-length-option_wrapper table.dataTable thead th:nth-child(7) {
+  min-width: 175px;
+}
+#page-length-option_wrapper table.dataTable thead th:nth-child(8) {
+  min-width: 145px;
+}
+/* Keep the action column wide enough for both buttons. */
+#page-length-option_wrapper table.dataTable thead th:last-child {
+  min-width: 180px;
+}
+
 /* Preserve the full text; horizontal scrolling replaces wrapping/overlap. */
 #page-length-option_wrapper table.dataTable tfoot {
   display: table-footer-group;
