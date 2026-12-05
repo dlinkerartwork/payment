@@ -18,6 +18,31 @@
 {{-- page style --}}
 @section('page-style')
 <link rel="stylesheet" type="text/css" href="{{asset('css/pages/data-tables.css')}}">
+<style>
+/* DataTables scrollX memisahkan tabel utama dan footer. */
+#page-length-option_wrapper .dataTables_scrollFoot {
+    display: block !important;
+    visibility: visible !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    -webkit-overflow-scrolling: touch;
+}
+#page-length-option_wrapper .dataTables_scrollFoot tfoot {
+    display: table-footer-group !important;
+}
+#page-length-option_wrapper .dataTables_scrollFoot tfoot th {
+    background: #f1f5f9;
+    padding: 10px 8px;
+}
+#page-length-option_wrapper .dataTables_scrollFoot tfoot th:first-child {
+    text-align: left;
+    white-space: normal;
+}
+#page-length-option_wrapper .dataTables_scrollFoot tfoot th:not(:first-child) {
+    text-align: right;
+    white-space: nowrap;
+}
+</style>
 @endsection
 
 
@@ -128,6 +153,35 @@
 <script src="{{asset('js/scripts/data-tables.js')}}"></script>
 <script src="{{asset('js/scripts/advance-ui-modals.js')}}"></script>
 <script>
+$(function () {
+    var $wrapper = $('#page-length-option_wrapper');
+    var $body = $wrapper.find('.dataTables_scrollBody');
+    var $foot = $wrapper.find('.dataTables_scrollFoot');
+    var $head = $wrapper.find('.dataTables_scrollHead');
 
+    // Tidak menginisialisasi DataTables lagi: konfigurasi ada di data-tables.js.
+    if (!$body.length || !$foot.length || !$head.length) return;
+
+    var syncing = false;
+    function syncFrom($source) {
+        if (syncing) return;
+        syncing = true;
+        var left = $source.scrollLeft();
+        if ($source[0] !== $body[0]) $body.scrollLeft(left);
+        if ($source[0] !== $foot[0]) $foot.scrollLeft(left);
+        if ($source[0] !== $head[0]) $head.scrollLeft(left);
+        syncing = false;
+    }
+
+    $body.off('scroll.rekapSync').on('scroll.rekapSync', function () {
+        syncFrom($body);
+    });
+    $foot.off('scroll.rekapSync').on('scroll.rekapSync', function () {
+        syncFrom($foot);
+    });
+
+    // Posisi awal header/footer mengikuti tabel utama.
+    syncFrom($body);
+});
 </script>
 @endsection
