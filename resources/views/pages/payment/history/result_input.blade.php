@@ -97,12 +97,37 @@ input:checked + .slider:before {
   width: 22px !important;
   height: 22px !important;
 }
-tfoot{
-  display:block !important;
+/* Jangan paksa footer menjadi block atau colspan menjadi 83%;
+   keduanya membuat lebar tabel DataTables tidak proporsional. */
+#page-length-option_wrapper table.dataTable th,
+#page-length-option_wrapper table.dataTable td {
+  padding: 8px 10px !important;
+  box-sizing: border-box;
+  vertical-align: middle;
 }
-
-.kolspan{
-  width:83% !important;
+#page-length-option_wrapper table.dataTable th {
+  white-space: nowrap;
+}
+#page-length-option_wrapper table.dataTable td {
+  white-space: nowrap;
+}
+/* Nama dan layanan boleh membungkus, supaya tidak memperlebar tabel. */
+#page-length-option_wrapper table.dataTable td:nth-child(3),
+#page-length-option_wrapper table.dataTable td:nth-child(4) {
+  white-space: normal;
+  min-width: 150px;
+  max-width: 230px;
+  overflow-wrap: break-word;
+}
+/* Kolom Nomor, ID, angka, dan aksi tetap ringkas. */
+#page-length-option_wrapper table.dataTable td:first-child {
+  white-space: nowrap;
+}
+#page-length-option_wrapper table.dataTable td:last-child {
+  white-space: nowrap;
+}
+#page-length-option_wrapper table.dataTable tfoot {
+  display: table-footer-group !important;
 }
 .history-row-actions {
   display: flex;
@@ -311,8 +336,7 @@ tfoot{
   
     $( document ).ready(function() {
         $("#page-length-option").show(); 
-        $("#page-length-option tfoot").css('display','block'); 
-        $("#page-length-option tfoot").show(); 
+        $("#page-length-option_wrapper .dataTables_scrollFoot tfoot").css('display','table-footer-group');
 
         $("#checkAll").hide();
         
