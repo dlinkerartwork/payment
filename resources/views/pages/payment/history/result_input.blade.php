@@ -97,37 +97,25 @@ input:checked + .slider:before {
   width: 22px !important;
   height: 22px !important;
 }
-/* Jangan paksa footer menjadi block atau colspan menjadi 83%;
-   keduanya membuat lebar tabel DataTables tidak proporsional. */
+/* Let DataTables measure natural content widths. Horizontal overflow is expected. */
+#page-length-option_wrapper .dataTables_scrollBody {
+  overflow-x: auto !important;
+}
+#page-length-option_wrapper table.dataTable {
+  table-layout: auto !important;
+}
 #page-length-option_wrapper table.dataTable th,
 #page-length-option_wrapper table.dataTable td {
   padding: 8px 10px !important;
   box-sizing: border-box;
   vertical-align: middle;
+  white-space: nowrap !important;
+  max-width: none !important;
+  overflow: visible;
 }
-#page-length-option_wrapper table.dataTable th {
-  white-space: nowrap;
-}
-#page-length-option_wrapper table.dataTable td {
-  white-space: nowrap;
-}
-/* Nama dan layanan boleh membungkus, supaya tidak memperlebar tabel. */
-#page-length-option_wrapper table.dataTable td:nth-child(3),
-#page-length-option_wrapper table.dataTable td:nth-child(4) {
-  white-space: normal;
-  min-width: 150px;
-  max-width: 230px;
-  overflow-wrap: break-word;
-}
-/* Kolom Nomor, ID, angka, dan aksi tetap ringkas. */
-#page-length-option_wrapper table.dataTable td:first-child {
-  white-space: nowrap;
-}
-#page-length-option_wrapper table.dataTable td:last-child {
-  white-space: nowrap;
-}
+/* Preserve the full text; horizontal scrolling replaces wrapping/overlap. */
 #page-length-option_wrapper table.dataTable tfoot {
-  display: table-footer-group !important;
+  display: table-footer-group;
 }
 .history-row-actions {
   display: flex;
@@ -187,7 +175,7 @@ input:checked + .slider:before {
                   untuk rentang tanggal dan petugas yang sama. Baris Total tabel di bawah tetap menunjukkan
                   seluruh record hasil pencarian, termasuk data historis.</p>
               </div>
-              <table  id="page-length-option" class="display d-none"  >
+              <table id="page-length-option" class="display" style="width:100%;">
                 <thead>
                   <tr>
                     <th>Nomor</th>
@@ -330,16 +318,21 @@ input:checked + .slider:before {
 
 {{-- page script --}}
 @section('page-script')
-<script src="{{asset('js/scripts/data-tables.js')}}"></script>
+{{-- Initialize this table once with intrinsic column widths and horizontal scrolling. --}}
 <script src="{{asset('js/scripts/advance-ui-modals.js')}}"></script>
 <script>
   
-    $( document ).ready(function() {
-        $("#page-length-option").show(); 
-        $("#page-length-option_wrapper .dataTables_scrollFoot tfoot").css('display','table-footer-group');
+    $(function () {
+        $('#page-length-option').DataTable({
+            responsive: false,
+            scrollX: true,
+            scrollCollapse: false,
+            autoWidth: true,
+            pageLength: 10,
+            lengthMenu: [[10, 25, 50, -1], [10, 25, 50, 'All']]
+        });
 
-        $("#checkAll").hide();
-        
+        $('#checkAll').hide();
     });
      
     $("#checkAll").on("click", function() {
