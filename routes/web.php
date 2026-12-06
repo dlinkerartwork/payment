@@ -58,6 +58,7 @@ Route::group(['middleware' => ['auth','status']], function(){
   Route::post('/customer/tambah', 'Masterdata\CustomerController@post')->name('customer.post')->middleware(['permission:Master Data Customer Create']);
   Route::get('/customer/edit/{id}', 'Masterdata\CustomerController@edit')->name('customer.edit')->middleware(['permission:Master Data Customer Update']);
   Route::put('/customer/edit/{id}', 'Masterdata\CustomerController@update')->name('customer.put')->middleware(['permission:Master Data Customer Update']);
+  Route::post('/customer/harga-khusus/{langgananId}', 'Masterdata\\CustomerController@updateSpecialPrice')->name('customer.harga-khusus')->middleware(['permission:Master Data Customer Update']);
   Route::delete('/customer/delete', 'Masterdata\CustomerController@delete')->name('customer.delete')->middleware(['permission:Master Data Customer Delete']);
   Route::post('/customer/setoffline', 'Masterdata\CustomerController@setoffline')->name('customer.setoffline')->middleware(['permission:Master Data Customer Block']);
   Route::post('/customer/setonline', 'Masterdata\CustomerController@setonline')->name('customer.setonline')->middleware(['permission:Master Data Customer Block']);
