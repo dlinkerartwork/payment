@@ -120,7 +120,7 @@ class CustomerController extends Controller
                 $langganan->harga = $newPrice;
                 $langganan->save();
             });
-            \\Illuminate\\Support\\Facades\\Log::info('Customer subscription price updated', [
+            \Illuminate\Support\Facades\Log::info('Customer subscription price updated', [
                 'langganan_id' => (int) $langganan->id,
                 'old_price' => $oldPrice,
                 'new_price' => $newPrice,
