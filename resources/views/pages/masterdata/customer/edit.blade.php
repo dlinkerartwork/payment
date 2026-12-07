@@ -384,6 +384,34 @@ input[type=number] {
                       </div>
                     </div>
                   </form>
+                  <div class="card-panel" style="margin-top:24px; border-left:4px solid #3f51b5;">
+                    <h5>Harga Khusus per Langganan</h5>
+                    <p>Ubah harga dasar individual tanpa mengganti paket, pajak, atau invoice sebelumnya.</p>
+                    @foreach ($langganan as $item)
+                      <form method="POST" action="{{ route('customer.harga-khusus', $item->langganan_id) }}" style="padding:12px 0; border-top:1px solid #ddd;">
+                        @csrf
+                        <strong>{{ $item->nama }} &mdash; Langganan #{{ $item->langganan_id }}</strong>
+                        <div class="row">
+                          <div class="input-field col s12 m4">
+                            <label class="active" for="harga_khusus_{{ $item->langganan_id }}">Harga dasar khusus (Rp)</label>
+                            <input type="number" min="1" max="1000000000" step="1" required
+                              id="harga_khusus_{{ $item->langganan_id }}" name="harga_khusus"
+                              value="{{ $item->harga }}">
+                          </div>
+                          <div class="input-field col s12 m5">
+                            <label class="active" for="alasan_{{ $item->langganan_id }}">Alasan perubahan</label>
+                            <input type="text" required minlength="3" maxlength="255"
+                              id="alasan_{{ $item->langganan_id }}" name="alasan"
+                              placeholder="Contoh: Kesepakatan kontrak">
+                          </div>
+                          <div class="col s12 m3" style="padding-top:17px;">
+                            <button type="submit" class="btn indigo">Simpan Harga</button>
+                          </div>
+                        </div>
+                        <small>Pajak tetap Rp{{ number_format($item->harga_pajak, 0, ',', '.') }}. Harga dasar sebelumnya Rp{{ number_format($item->harga, 0, ',', '.') }}.</small>
+                      </form>
+                    @endforeach
+                  </div>
                   <p style="height:300px; display:block;"></p>
                 </div>
             </div>

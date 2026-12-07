@@ -101,6 +101,38 @@ class CustomerController extends Controller
       	return view('pages.masterdata.customer.edit', compact('pageConfigs', 'breadcrumbs', 'layanan','customer', 'langganan'));
     }
     
+    /**
+     * Change the individual subscription price without updating old invoices.
+     */
+    public function updateSpecialPrice(Request $request, $langgananId)
+    {
+        $data = $request->validate([
+            'harga_khusus' => 'required|integer|min:1|max:1000000000',
+            'alasan' => 'required|string|min:3|max:255',
+        ]);
+
+        $langganan = Langganan::findOrFail($langgananId);
+        $oldPrice = (int) $langganan->harga;
+        $newPrice = (int) $data['harga_khusus'];
+
+        if ($oldPrice !== $newPrice) {
+            DB::transaction(function () use ($langganan, $newPrice) {
+                $langganan->harga = $newPrice;
+                $langganan->save();
+            });
+            \Illuminate\Support\Facades\Log::info('Customer subscription price updated', [
+                'langganan_id' => (int) $langganan->id,
+                'old_price' => $oldPrice,
+                'new_price' => $newPrice,
+                'reason' => $data['alasan'],
+                'actor_id' => Auth::id(),
+            ]);
+        }
+
+        return redirect()->route('customer.edit', $langganan->customer_id)
+            ->with('success', 'Harga khusus tersimpan. Invoice lama tidak berubah.');
+    }
+
     public function post(Request $request)
     {
 		$customer = new Customer;
