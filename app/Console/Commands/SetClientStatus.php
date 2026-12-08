@@ -117,26 +117,19 @@ class SetClientStatus extends Command
         ->groupBy('langganan_id')
         ->pluck('total_bayar', 'langganan_id');
 
-      // Reconstruct known payment availability at the scheduled day-6
-      // cutoff, 01:00 WIB. Historical invoice rows with NULL received_at
-      // cannot reliably be assigned to before or after this time.
-      $cutoff = $start->copy()->addDays(5)->setTime(1, 0, 0);
+      // Payment availability is determined by payment_date, not received_at.
+      // The day-6 cron counts payments dated on calendar days 1 through 5.
+      $cutoff = $start->copy()->addDays(5);
       $knownAtCutoff = DB::table('invoice')
         ->select('langganan_id')
         ->selectRaw('COALESCE(SUM(bayar), 0) AS total_bayar')
         ->whereRaw($period . ' >= ?', [$start->toDateString()])
         ->whereRaw($period . ' < ?', [$end->toDateString()])
-        ->whereNotNull('received_at')
-        ->where('received_at', '<=', $cutoff->toDateTimeString())
+        ->where('payment_date', '<', $cutoff->toDateTimeString())
         ->groupBy('langganan_id')
         ->pluck('total_bayar', 'langganan_id');
 
-      $unknownAtCutoff = DB::table('invoice')
-        ->select('langganan_id')
-        ->whereRaw($period . ' >= ?', [$start->toDateString()])
-        ->whereRaw($period . ' < ?', [$end->toDateString()])
-        ->whereNull('received_at')
-        ->distinct()->pluck('langganan_id')->flip();
+      $unknownAtCutoff = collect();
 
       // Legacy day-6 activation checks invoice existence on calendar days 1-5,
       // without checking the sum paid against the subscription tariff.
@@ -242,7 +235,7 @@ class SetClientStatus extends Command
       $this->line('Aktivasi dilewati karena data router tidak lengkap: ' . $previewSkipped);
       $this->line('Calon aktivasi tanggal 6 (kas diterima tgl 1-5 atau prepaid lunas): '
         . $activationCandidates->count());
-      $this->warn('Hanya received_at diketahui yang dianggap bukti kas; historis NULL dikecualikan. Status memakai data sekarang.');
+      $this->warn('Patokan pembayaran menggunakan payment_date; received_at tidak digunakan. Status memakai data sekarang.');
       $this->info('PREVIEW SAJA - tidak ada perubahan database atau MikroTik');
       $this->line('Periode tagihan: ' . $start->format('Y-m'));
       $this->line('Langganan NON AKTIF dikecualikan (semua status): ' . $excluded);
@@ -261,7 +254,7 @@ class SetClientStatus extends Command
       $this->line('Diketahui lunas sebelum/saat cutoff: ' . $cutoffKnownPaid);
       $this->line('Diketahui bayar sebagian saat cutoff: ' . $cutoffKnownPartial);
       $this->line('Belum ada pembayaran tercatat saat cutoff: ' . $cutoffKnownUnpaid);
-      $this->line('Tidak pasti (invoice historis tanpa received_at): ' . $cutoffUnknownHistory);
+      $this->line('Invoice dengan received_at NULL: tidak memengaruhi perhitungan pembayaran.');
       $this->line('Baru diketahui lunas setelah cutoff: ' . $latePaidCount);
       // One concise cross-check line remains visible even when the terminal
       // suppresses/truncates repeated informational output.
@@ -270,8 +263,8 @@ class SetClientStatus extends Command
         . ', tanpa_bukti_pembayaran=' . $cutoffKnownUnpaid
         . ', historis_tanggal_tidak_diketahui=' . $cutoffUnknownHistory
         . ', lunas_sesudah_cutoff=' . $latePaidCount);
-      $this->warn('Tanpa bukti pembayaran saat cutoff bukan bukti belum membayar; invoice historis tidak dapat diberi tanggal kas secara asumsi.');
-      $this->warn('Audit waktu menggunakan received_at tersimpan; tidak merekonstruksi perubahan atau penghapusan invoice di masa lalu.');
+      $this->warn('Perhitungan cutoff menggunakan payment_date, termasuk baris dengan received_at NULL.');
+      $this->warn('Audit pembayaran menggunakan payment_date tersimpan; tidak merekonstruksi perubahan atau penghapusan invoice di masa lalu.');
       $this->line('--- PERBANDINGAN FILTER CRON LAMA (langganan aktif, tarif valid) ---');
       $this->line('Lunas dan terdeteksi tanggal 1-5: ' . $legacyMatchesPaid);
       $this->line('Belum lunas tetapi terdeteksi tanggal 1-5: ' . $legacyPartialWouldEnable);
@@ -329,19 +322,17 @@ class SetClientStatus extends Command
       $firstOfNextMonth = $start->copy()->addMonth();
       $afterFifth = $start->copy()->addDays(5);
 
-      // payment_date is the billed period in this application, not the
-      // date money was received. Use received_at for actual cash timing.
-      // Historical NULL received_at cannot prove payment on days 1-5.
+      // payment_date is the sole date reference for day-6 eligibility.
+      // A payment dated on days 1-5 qualifies even when it is only partial.
       $cash = DB::table('invoice')
         ->select('langganan_id')
-        ->selectRaw('COALESCE(SUM(CASE WHEN received_at >= ? AND received_at < ? THEN bayar ELSE 0 END), 0) AS first_five',
+        ->selectRaw('COALESCE(SUM(CASE WHEN payment_date >= ? AND payment_date < ? THEN bayar ELSE 0 END), 0) AS first_five',
           [$start->toDateTimeString(), $afterFifth->toDateTimeString()])
-        ->selectRaw('COALESCE(SUM(CASE WHEN received_at < ? THEN bayar ELSE 0 END), 0) AS prepaid_before',
+        ->selectRaw('COALESCE(SUM(CASE WHEN payment_date < ? THEN bayar ELSE 0 END), 0) AS prepaid_before',
           [$start->toDateTimeString()])
         ->whereRaw('COALESCE(billing_period, DATE(payment_date)) >= ?', [$start->toDateString()])
         ->whereRaw('COALESCE(billing_period, DATE(payment_date)) < ?', [$firstOfNextMonth->toDateString()])
-        ->whereNotNull('received_at')
-        ->where('received_at', '<', $afterFifth->toDateTimeString())
+        ->where('payment_date', '<', $afterFifth->toDateTimeString())
         ->groupBy('langganan_id')
         ->get()
         ->keyBy('langganan_id');
