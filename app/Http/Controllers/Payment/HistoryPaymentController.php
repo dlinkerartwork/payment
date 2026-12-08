@@ -281,26 +281,84 @@ class HistoryPaymentController extends Controller
     }
 
     $customer = Customer::find($invoice->customer_id);
-    $langganan = Langganan::find($invoice->langganan_id);
-    if (!$customer || !$langganan) {
-      return back()->with('error', 'Customer atau langganan tidak ditemukan.');
+    if (!$customer) {
+      return back()->with('error', 'Customer tidak ditemukan.');
+    }
+
+    // Deleting a payment-history record isolates every service belonging to
+    // this customer, matching the per-service behavior of the customer page.
+    // Router changes are external side effects: commit each local status only
+    // after that service reports success, and retain the invoice if any fail.
+    $subscriptions = Langganan::where('customer_id', $customer->id)
+      ->orderBy('id')
+      ->get();
+
+    if ($subscriptions->isEmpty()) {
+      return back()->with('error', 'Customer tidak memiliki langganan. Invoice tidak dihapus.');
     }
 
     $mikro = new Mikromon();
-    $res = $mikro->updateMikrotik(
-      $langganan->id, $customer->cust_id, 0,
-      $langganan->username ? $langganan->username : null
-    );
-    $stat = explode(',', $res);
-    if ($stat[0] === 'success') {
-      $langganan->status = 0;
-      $langganan->save();
-      $invoice->delete();
-      return redirect(route('payment_history.index'))
-        ->with('success', 'Invoice has been deleted!');
+    $failedServices = [];
+    $processedBindingGroups = [];
+
+    foreach ($subscriptions as $subscription) {
+      $service = Layanan::find($subscription->layanan_id);
+      if (!$service) {
+        $failedServices[] = 'Langganan #' . $subscription->id . ': layanan tidak ditemukan';
+        continue;
+      }
+
+      $serviceName = (string) $service->nama;
+      $isBinding = Str::contains(strtoupper($serviceName), 'HOTSPOT')
+        && Str::contains(strtoupper($serviceName), 'BINDING');
+
+      // CustomerController treats all subscriptions with the same binding
+      // service ID as one router binding. Perform that router action once and
+      // synchronize every matching local subscription together.
+      $bindingKey = $customer->id . ':' . $subscription->layanan_id;
+      if ($isBinding && isset($processedBindingGroups[$bindingKey])) {
+        continue;
+      }
+
+      try {
+        $response = $mikro->updateMikrotik(
+          $subscription->id,
+          $customer->cust_id,
+          0,
+          $subscription->username ? $subscription->username : null
+        );
+        $parts = explode(',', (string) $response, 2);
+        if (($parts[0] ?? '') !== 'success') {
+          $failedServices[] = $serviceName . ' (langganan #' . $subscription->id . '): '
+            . ($parts[1] ?? 'isolir router gagal');
+          continue;
+        }
+
+        if ($isBinding) {
+          Langganan::where('customer_id', $customer->id)
+            ->where('layanan_id', $subscription->layanan_id)
+            ->update(['status' => 0]);
+          $processedBindingGroups[$bindingKey] = true;
+        } else {
+          $subscription->status = 0;
+          $subscription->save();
+        }
+      } catch (\Throwable $exception) {
+        report($exception);
+        $failedServices[] = $serviceName . ' (langganan #' . $subscription->id . '): terjadi kesalahan saat mengisolir router';
+      }
     }
 
-    return back()->with('error', 'Cannot delete Invoice!');
+    if (!empty($failedServices)) {
+      return back()->with('error',
+        'Invoice tidak dihapus karena isolir belum berhasil untuk semua langganan: '
+        . implode('; ', $failedServices)
+        . '. Langganan yang berhasil diisolir sudah diperbarui statusnya; ulangi setelah kendala diperbaiki.');
+    }
+
+    $invoice->delete();
+    return redirect(route('payment_history.index'))
+      ->with('success', 'Invoice dihapus dan seluruh langganan customer berhasil diisolir.');
   }
 
   public function deletemultiple(Request $request)
