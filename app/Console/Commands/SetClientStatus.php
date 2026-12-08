@@ -242,7 +242,7 @@ class SetClientStatus extends Command
       $this->info('PREVIEW SAJA - tidak ada perubahan database atau MikroTik');
       $this->line('Periode tagihan: ' . $start->format('Y-m'));
       $this->line('Langganan NON AKTIF dikecualikan (semua status): ' . $excluded);
-      foreach (['aktif' => 'AKTIF (status=1)', 'tidak_aktif' => 'TIDAK AKTIF (status selain 1)'] as $key => $label) {
+      foreach (['aktif' => 'AKTIF (FTTH isolir=0/null atau layanan lain status=1)', 'tidak_aktif' => 'TIDAK AKTIF (FTTH isolir=1 atau layanan lain status selain 1)'] as $key => $label) {
         $data = $groups[$key];
         $this->line('--- ' . $label . ' ---');
         $this->line('Lunas: ' . $data['paid']);
