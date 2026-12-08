@@ -140,8 +140,9 @@ class SetClientStatus extends Command
 
       $subscriptions = DB::table('langganan')
         ->leftJoin('customer', 'customer.id', '=', 'langganan.customer_id')
-        ->select('langganan.id', 'langganan.status', 'langganan.harga',
-          'langganan.harga_pajak', 'customer.nama AS nama_customer')
+        ->leftJoin('layanan', 'layanan.id', '=', 'langganan.layanan_id')
+        ->select('langganan.id', 'langganan.status', 'langganan.isolir', 'langganan.harga',
+          'langganan.harga_pajak', 'customer.nama AS nama_customer', 'layanan.nama AS nama_layanan')
         ->orderBy('langganan.id')->get();
 
       // Keep active and inactive subscriptions separate. Inactive historical
@@ -168,7 +169,9 @@ class SetClientStatus extends Command
           continue;
         }
 
-        $group = (int) $subscription->status === 1 ? 'aktif' : 'tidak_aktif';
+        $isFtth = stripos((string) $subscription->nama_layanan, 'FTTH') !== false;
+        $isActive = $isFtth ? (int) $subscription->isolir !== 1 : (int) $subscription->status === 1;
+        $group = $isActive ? 'aktif' : 'tidak_aktif';
         $charge = (int) $subscription->harga + (int) $subscription->harga_pajak;
         if ($charge <= 0) {
           $groups[$group]['invalid']++;
@@ -340,9 +343,8 @@ class SetClientStatus extends Command
       return DB::table('langganan')
         ->join('customer', 'customer.id', '=', 'langganan.customer_id')
         ->join('layanan', 'layanan.id', '=', 'langganan.layanan_id')
-        ->where('langganan.status', '<>', 1)
         ->whereRaw("UPPER(TRIM(customer.nama)) <> 'NON AKTIF'")
-        ->select('langganan.id AS langganan_id', 'langganan.status',
+        ->select('langganan.id AS langganan_id', 'langganan.status', 'langganan.isolir',
           'langganan.harga', 'langganan.harga_pajak', 'customer.nama AS nama_customer',
           'langganan.layanan_id', 'langganan.username',
           'customer.cust_id', 'layanan.nama AS nama_layanan')
@@ -355,7 +357,9 @@ class SetClientStatus extends Command
             $subscription->nama_customer,
             (int) $subscription->harga + (int) $subscription->harga_pajak,
             $allocation ? $allocation->first_five : 0,
-            $allocation ? $allocation->prepaid_before : 0
+            $allocation ? $allocation->prepaid_before : 0,
+            $subscription->nama_layanan,
+            $subscription->isolir
           );
         })->values();
     }
