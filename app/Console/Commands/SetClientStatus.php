@@ -452,9 +452,8 @@ class SetClientStatus extends Command
         $this->error('EKSEKUSI ROUTER DIKUNCI: identitas router belum diverifikasi. Hanya --preview diizinkan.');
         return 1;
       }
-      if (!app()->environment('production')
-          || DB::connection()->getDatabaseName() === 'payment_test') {
-        $this->error('--apply hanya diizinkan pada environment production selain payment_test.');
+      if (!app()->environment('production')) {
+        $this->error('--apply hanya diizinkan pada environment production.');
         return 1;
       }
       if (Carbon::now('Asia/Jakarta')->day !== 6) {
