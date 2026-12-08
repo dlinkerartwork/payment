@@ -314,13 +314,15 @@ class HistoryPaymentController extends Controller
         }
 
         if ($isBinding) {
-          Langganan::where('customer_id', $customer->id)
+          $groupSubscriptions = Langganan::where('customer_id', $customer->id)
             ->where('layanan_id', $subscription->layanan_id)
-            ->update(['status' => 0]);
+            ->get();
+          foreach ($groupSubscriptions as $groupSubscription) {
+            $mikro->persistSubscriptionStatus($groupSubscription->id, 0);
+          }
           $processedBindingGroups[$bindingKey] = true;
         } else {
-          $subscription->status = 0;
-          $subscription->save();
+          $mikro->persistSubscriptionStatus($subscription->id, 0);
         }
       } catch (\Throwable $exception) {
         report($exception);
