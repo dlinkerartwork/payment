@@ -21,14 +21,12 @@ class PaymentCheck extends Command
         $cutoff = $start->copy()->day(16)->setTime(1, 0, 0);
         $period = 'COALESCE(billing_period, DATE(payment_date))';
 
-        // Period and actual receipt date are different concepts. Count only
-        // known cash received BEFORE the 16th at 01:00 WIB. Historical rows
-        // without received_at cannot prove cash timing: protect from isolir.
+        // Use payment_date as the payment-date reference for the period.
+        // received_at is intentionally irrelevant, including when it is NULL.
         $paidAmounts = DB::table('invoice')
             ->select('langganan_id')
-            ->selectRaw('COALESCE(SUM(CASE WHEN received_at < ? THEN bayar ELSE 0 END), 0) AS known_bayar',
+            ->selectRaw('COALESCE(SUM(CASE WHEN payment_date < ? THEN bayar ELSE 0 END), 0) AS known_bayar',
                 [$cutoff->toDateTimeString()])
-            ->selectRaw('COALESCE(SUM(CASE WHEN received_at IS NULL THEN 1 ELSE 0 END), 0) AS unknown_rows')
             ->whereRaw($period . ' >= ?', [$start->toDateString()])
             ->whereRaw($period . ' < ?', [$end->toDateString()])
             ->groupBy('langganan_id')
@@ -49,7 +47,7 @@ class PaymentCheck extends Command
             ->get();
 
         $counts = ['paid' => 0, 'partial' => 0, 'unpaid' => 0,
-            'invalid' => 0, 'excluded' => 0, 'uncertain' => 0, 'missing_router_data' => 0, 'shared_cust_id' => 0];
+            'invalid' => 0, 'excluded' => 0, 'missing_router_data' => 0, 'shared_cust_id' => 0];
         $outstanding = 0;
         $targets = [];
 
@@ -62,14 +60,7 @@ class PaymentCheck extends Command
             $charge = (int) $subscription->harga + (int) $subscription->harga_pajak;
             $allocation = $paidAmounts->get($subscription->id);
             $received = $allocation ? (int) $allocation->known_bayar : 0;
-            $unknownRows = $allocation ? (int) $allocation->unknown_rows : 0;
             $decision = BillingStatusDecision::forDay16($charge, $received);
-            if ($unknownRows > 0 && $decision !== 'paid' && $decision !== 'invalid') {
-                // A legacy invoice could have been paid before cutoff.
-                // Never isolate an uncertain historical subscription.
-                $counts['uncertain']++;
-                continue;
-            }
             $counts[$decision]++;
 
             if ($decision === 'invalid') {
@@ -149,9 +140,7 @@ class PaymentCheck extends Command
                     : substr((string) $invoice->payment_date, 0, 10);
                 if ($periodDate >= $start->toDateString() && $periodDate < $end) {
                     $periodRows++;
-                    if ($invoice->received_at === null) {
-                        $unknown++;
-                    } elseif ((string) $invoice->received_at < $cutoff) {
+                    if ((string) $invoice->payment_date < $cutoff) {
                         $known += (int) $invoice->bayar;
                     } else {
                         $late += (int) $invoice->bayar;
@@ -168,9 +157,6 @@ class PaymentCheck extends Command
 
             $charge = (int) $subscription->harga + (int) $subscription->harga_pajak;
             $flags = [];
-            if ($unknown > 0) {
-                $flags[] = 'RECEIVED_AT_NULL';
-            }
             if ($late > 0) {
                 $flags[] = 'PEMBAYARAN_SETELAH_CUTOFF';
             }
@@ -200,11 +186,11 @@ class PaymentCheck extends Command
                 'Langganan #' . $subscription->id
                 . ' | layanan=' . ($subscription->nama_layanan ?: '-')
                 . ' | tarif=Rp ' . number_format($charge, 0, ',', '.')
-                . ' | kas_sebelum_cutoff=Rp ' . number_format($known, 0, ',', '.')
+                . ' | bayar_sebelum_cutoff=Rp ' . number_format($known, 0, ',', '.')
                 . ' | sisa_cutoff=Rp ' . number_format(max(0, $charge - $known), 0, ',', '.')
                 . ' | detail_periode=' . $periodRows
                 . ' | detail_lain=' . $otherPeriodRows
-                . ' | kas_setelah_cutoff=Rp ' . number_format($late, 0, ',', '.')
+                . ' | bayar_setelah_cutoff=Rp ' . number_format($late, 0, ',', '.')
                 . ' | tanggal_kas_NULL=' . $unknown
                 . ' | langganan_se-cust_id=' . $sameCustomerSubs
                 . ' | pemeriksaan=' . ($flags ? implode(',', $flags) : 'TIDAK_ADA_FLAG_RISIKO')
@@ -269,12 +255,11 @@ class PaymentCheck extends Command
         list($counts, $outstanding, $targets) = $this->billingPlan($start);
         $this->info(($this->option('preview') ? 'PREVIEW SAJA' : 'EKSEKUSI DISETUJUI')
             . ' - periode ' . $start->format('Y-m'));
-        $this->line('Batas waktu kas: ' . $start->copy()->day(16)->setTime(1, 0, 0)->format('Y-m-d H:i:s') . ' WIB (eksklusif)');
+        $this->line('Batas payment_date: ' . $start->copy()->day(16)->setTime(1, 0, 0)->format('Y-m-d H:i:s') . ' WIB (eksklusif)');
         $this->line('Customer NON AKTIF dikecualikan: ' . $counts['excluded']);
         $this->line('Langganan aktif lunas (tetap online): ' . $counts['paid']);
         $this->line('Langganan aktif cicilan/belum lunas: ' . $counts['partial']);
         $this->line('Langganan aktif belum bayar sama sekali: ' . $counts['unpaid']);
-        $this->line('Historis received_at tidak pasti (dilewati): ' . $counts['uncertain']);
         $this->line('Tarif tidak valid (dilewati): ' . $counts['invalid']);
         $this->line('Target tidak lengkap (dilewati): ' . $counts['missing_router_data']);
         $this->line('cust_id dipakai beberapa langganan (dilewati): ' . $counts['shared_cust_id']);
