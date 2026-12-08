@@ -377,7 +377,12 @@ class SetClientStatus extends Command
           && stripos($name, 'BINDING') === false;
         $userMissing = $requiresUsername && trim((string) $candidate->username) === '';
         $userShared = $requiresUsername && !$userMissing
-          && DB::table('langganan')->where('username', $candidate->username)->count() > 1;
+          && DB::table('langganan')
+            ->join('layanan', 'layanan.id', '=', 'langganan.layanan_id')
+            ->where('langganan.username', $candidate->username)
+            ->whereRaw("UPPER(COALESCE(layanan.nama, '')) LIKE '%HOTSPOT%'")
+            ->whereRaw("UPPER(COALESCE(layanan.nama, '')) NOT LIKE '%BINDING%'")
+            ->count() > 1;
         if (!$supported || !$candidate->cust_id || $userMissing || $userShared) {
           $skipped++;
           continue;
