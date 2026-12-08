@@ -246,9 +246,8 @@ class PaymentCheck extends Command
 
         // Fail closed before querying subscriptions or contacting routers.
         if ($this->option('apply')) {
-            if (!app()->environment('production')
-                || DB::connection()->getDatabaseName() === 'payment_test') {
-                $this->error('--apply hanya diizinkan pada environment production selain payment_test.');
+            if (!app()->environment('production')) {
+                $this->error('--apply hanya diizinkan pada environment production.');
                 return 1;
             }
             if (Carbon::now('Asia/Jakarta')->day !== 16) {
