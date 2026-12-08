@@ -93,9 +93,6 @@ class InputPaymentController extends Controller
 
     private function deferRouterUpdate($submissionKey, $subscriptionId, $custId, $username)
     {
-        if (!$this->shouldUpdateMikrotik()) {
-            return;
-        }
         // This insert is part of the invoice transaction and survives a
         // process crash after commit. Never automatically replay router writes.
         if (!PaymentEffectOutbox::record($submissionKey, PaymentEffectOutbox::ROUTER, $subscriptionId)) {
@@ -144,23 +141,6 @@ class InputPaymentController extends Controller
                 PaymentEffectOutbox::mark($submissionKey, PaymentEffectOutbox::TELEGRAM, $invoiceId, $status);
             }
         };
-    }
-
-    /**
-     * Keep router changes enabled by default. Only an explicit opt-out on the
-     * isolated local payment_test database skips MikroTik during manual tests.
-     */
-    private function isIsolatedPaymentTest()
-    {
-        return app()->environment('local')
-            && DB::connection()->getDatabaseName() === 'payment_test';
-    }
-
-    private function shouldUpdateMikrotik()
-    {
-        return !(app()->environment('local')
-            && DB::connection()->getDatabaseName() === 'payment_test'
-            && !config('services.mikrotik.write_enabled', true));
     }
 
     public function index()
