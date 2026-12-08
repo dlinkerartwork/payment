@@ -18,11 +18,19 @@ class BillingStatusDecision
         return $received > 0 ? 'partial' : 'unpaid';
     }
 
-    public static function shouldDisable($status, $customerName, $charge, $received)
+    public static function shouldDisable($status, $customerName, $charge, $received, $serviceName = '', $isolir = null)
     {
-        if ((int) $status !== 1 || strtoupper(trim((string) $customerName)) === 'NON AKTIF') {
+        if (strtoupper(trim((string) $customerName)) === 'NON AKTIF') {
             return false;
         }
+
+        $isFtth = stripos((string) $serviceName, 'FTTH') !== false;
+        // FTTH status remains 0; isolir=0/null means active, isolir=1 isolated.
+        $isActive = $isFtth ? (int) $isolir !== 1 : (int) $status === 1;
+        if (!$isActive) {
+            return false;
+        }
+
         return in_array(self::forDay16($charge, $received), ['partial', 'unpaid'], true);
     }
 }
