@@ -426,24 +426,5 @@ $("#btn_export").on('click',function() {
   $("#form_export").submit();
 });
 
-function delete_data(id, detailCount) {
-  var count = Number(detailCount) || 1;
-  swal({
-    title: "Hapus nota dari database testing?",
-    text: "Seluruh " + count + " detail pada nota ini akan dihapus dari payment_test. Tindakan ini tidak bisa dibatalkan.",
-    icon: 'warning',
-    dangerMode: true,
-    buttons: {
-      cancel: 'Batal',
-      confirm: 'Ya, Hapus'
-    }
-  }).then(function (willDelete) {
-    if (!willDelete) return;
-    $("#invoice_delete_id").val(id);
-    $("#form_delete").submit();
-  });
-}
-
-
 </script>
 @endsection
