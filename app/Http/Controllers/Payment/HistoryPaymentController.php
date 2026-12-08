@@ -259,16 +259,16 @@ class HistoryPaymentController extends Controller
       return back()->with('error', 'Customer tidak ditemukan.');
     }
 
-    // Deleting a payment-history record isolates every service belonging to
-    // this customer, matching the per-service behavior of the customer page.
-    // Router changes are external side effects: commit each local status only
-    // after that service reports success, and retain the invoice if any fail.
-    $subscriptions = Langganan::where('customer_id', $customer->id)
-      ->orderBy('id')
-      ->get();
+    // A history record belongs to one langganan_id. Deleting it must only
+    // affect that subscription, never other services owned by the customer.
+    // Router changes are external side effects: commit the local status only
+    // after the corresponding router target reports success.
+    $subscriptions = $invoice->langganan_id
+      ? Langganan::where('id', $invoice->langganan_id)->get()
+      : collect();
 
     if ($subscriptions->isEmpty()) {
-      return back()->with('error', 'Customer tidak memiliki langganan. Invoice tidak dihapus.');
+      return back()->with('error', 'Langganan pada invoice tidak ditemukan. Invoice tidak dihapus.');
     }
 
     $mikro = new Mikromon();
@@ -339,7 +339,7 @@ class HistoryPaymentController extends Controller
 
     $invoice->delete();
     return redirect(route('payment_history.index'))
-      ->with('success', 'Invoice dihapus dan seluruh langganan customer berhasil diisolir.');
+      ->with('success', 'Invoice dihapus dan langganan terkait berhasil diisolir.');
   }
 
   public function deletemultiple(Request $request)
