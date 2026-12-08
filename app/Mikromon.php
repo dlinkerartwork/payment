@@ -358,9 +358,8 @@ class Mikromon
               ['disabled' => $disabled]
             ) === true;
           },
-          function () {
-            // updateMikrotik leaves local status persistence to its caller.
-            return true;
+          function () use ($lgn_id, $status) {
+            return $this->persistSubscriptionStatus($lgn_id, $status);
           },
           function () use ($entryId, $disabled, $cust_id) {
             $latest = MikroTik::firewallAddressList('isolir-ftth');
