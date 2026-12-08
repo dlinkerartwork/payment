@@ -140,11 +140,10 @@ class PaymentCheck extends Command
         foreach ($targets as $subscription) {
             $rows = DB::table('invoice')
                 ->where('langganan_id', $subscription->id)
-                ->get(['id', 'bayar', 'billing_period', 'payment_date', 'received_at']);
+                ->get(['id', 'bayar', 'billing_period', 'payment_date']);
 
             $known = 0;
             $late = 0;
-            $unknown = 0;
             $periodRows = 0;
             $otherPeriodRows = 0;
             foreach ($rows as $invoice) {
@@ -204,7 +203,6 @@ class PaymentCheck extends Command
                 . ' | detail_periode=' . $periodRows
                 . ' | detail_lain=' . $otherPeriodRows
                 . ' | bayar_setelah_cutoff=Rp ' . number_format($late, 0, ',', '.')
-                . ' | tanggal_kas_NULL=' . $unknown
                 . ' | langganan_se-cust_id=' . $sameCustomerSubs
                 . ' | pemeriksaan=' . ($flags ? implode(',', $flags) : 'TIDAK_ADA_FLAG_RISIKO')
                 . ' | informasi=' . ($notes ? implode(',', $notes) : 'TIDAK_ADA')
