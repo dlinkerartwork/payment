@@ -147,7 +147,7 @@
                              single-row delete action. Detail deletion logic
                              requires separate reconciliation safeguards. --}}
                         @can ('Payment History Delete')
-                        @if ($invoiceItems->count() === 1 || (app()->environment('local') && DB::connection()->getDatabaseName() === 'payment_test'))
+                        @if ($invoiceItems->count() === 1)
                           <button id="tambah-button" type="button" class="btn waves-effect waves-light right red darken-2" onclick="delete_data('{{$invoice->id}}')">Delete{{ $invoiceItems->count() > 1 ? ' Nota' : '' }}
                             <i class="material-icons right">delete_forever</i>
                           </button>
