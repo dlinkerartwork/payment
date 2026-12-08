@@ -99,14 +99,6 @@ class GeneralController extends BaseController
 				->orderBy('id')->get()
 			: collect([$invoice]);
 
-		// Explicitly block physical printer writes from the isolated test DB.
-		if (app()->environment('local')
-			&& DB::connection()->getDatabaseName() === 'payment_test') {
-			return response()->json([
-				'message' => 'Cetak fisik dinonaktifkan pada database payment_test. Rincian invoice dapat dilihat di History.',
-			], 409);
-		}
-
 		$setting = Setting::where('key', 'ip_printer')->first();
 		if (!$setting || !$setting->value) {
 			return response()->json(['message' => 'Alamat printer belum dikonfigurasi.'], 422);
