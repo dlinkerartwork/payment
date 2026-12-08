@@ -98,7 +98,12 @@ class PaymentCheck extends Command
             $hotspotUserShared = stripos($name, 'HOTSPOT') !== false
                 && stripos($name, 'BINDING') === false
                 && !$hotspotUserMissing
-                && DB::table('langganan')->where('username', $subscription->username)->count() > 1;
+                && DB::table('langganan')
+                    ->join('layanan', 'layanan.id', '=', 'langganan.layanan_id')
+                    ->where('langganan.username', $subscription->username)
+                    ->whereRaw("UPPER(COALESCE(layanan.nama, '')) LIKE '%HOTSPOT%'")
+                    ->whereRaw("UPPER(COALESCE(layanan.nama, '')) NOT LIKE '%BINDING%'")
+                    ->count() > 1;
             if (!$supported || !$subscription->cust_id || $hotspotUserMissing || $hotspotUserShared) {
                 $counts['missing_router_data']++;
                 continue;
@@ -171,9 +176,8 @@ class PaymentCheck extends Command
                 $withHistory++;
                 $notes[] = 'INVOICE_PERIODE_LAIN';
             }
-            if ($sameCustomerSubs > 1) {
-                $flags[] = 'CUST_ID_DIPAKAI_BEBERAPA_LANGGANAN';
-            }
+            // Multiple subscriptions under one customer are informational;
+            // each service is evaluated and routed independently.
             if (stripos((string) $subscription->nama_customer, 'NON ISOLIR') !== false) {
                 $flags[] = 'NAMA_NON_ISOLIR_PERLU_ATURAN_KHUSUS';
             }
