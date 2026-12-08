@@ -42,10 +42,23 @@ class Mikromon
         }
 
         return RouterStatusCommitter::commit($routerWrite, function () use ($subscriptionId, $status) {
+            $serviceName = DB::table('langganan')
+                ->join('layanan', 'layanan.id', '=', 'langganan.layanan_id')
+                ->where('langganan.id', (int) $subscriptionId)
+                ->value('layanan.nama');
+
+            if (stripos((string) $serviceName, 'FTTH') !== false) {
+                // FTTH keeps status=0. Its isolated state is stored separately.
+                $isolir = (int) $status === 1 ? 0 : 1;
+                DB::table('langganan')->where('id', (int) $subscriptionId)
+                    ->update(['isolir' => $isolir]);
+                $actual = DB::table('langganan')->where('id', (int) $subscriptionId)
+                    ->value('isolir');
+                return $actual !== null && (int) $actual === $isolir;
+            }
+
             DB::table('langganan')->where('id', (int) $subscriptionId)
                 ->update(['status' => (int) $status]);
-            // A zero-row update can mean the status was already correct.
-            // Confirm the row exists and its final state, not affected rows.
             $actual = DB::table('langganan')->where('id', (int) $subscriptionId)
                 ->value('status');
             return $actual !== null && (int) $actual === (int) $status;
