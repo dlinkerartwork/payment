@@ -14,7 +14,7 @@ use Tests\TestCase;
 
 /**
  * Uses ONLY PHPUnit's SQLite :memory: DB. No migrations, real routers, or
- * actual payment_test data; exercises the real cron selection queries.
+ * application database; exercises the real cron selection queries.
  */
 class BillingCronSelectionTest extends TestCase
 {
