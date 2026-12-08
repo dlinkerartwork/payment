@@ -55,7 +55,7 @@ class PaymentCheck extends Command
             ->get();
 
         $counts = ['paid' => 0, 'partial' => 0, 'unpaid' => 0,
-            'invalid' => 0, 'excluded' => 0, 'missing_router_data' => 0, 'shared_cust_id' => 0];
+            'invalid' => 0, 'excluded' => 0, 'missing_router_data' => 0];
         $outstanding = 0;
         $targets = [];
 
@@ -104,16 +104,10 @@ class PaymentCheck extends Command
                 continue;
             }
 
-            // One router comment may refer to several subscriptions sharing
-            // a customer ID. Never change one without router-level mapping.
-            $shared = DB::table('langganan')
-                ->join('customer', 'customer.id', '=', 'langganan.customer_id')
-                ->where('customer.cust_id', $subscription->cust_id)
-                ->count();
-            if ($shared > 1) {
-                $counts['shared_cust_id']++;
-                continue;
-            }
+            // Billing decisions are scoped to this langganan_id. FTTH,
+            // PPPoE and Hotspot are separate router domains; duplicate cust_id
+            // across those services must not suppress this subscription.
+            // Router-specific uniqueness is still enforced by Mikromon.
 
             $targets[] = $subscription;
         }
@@ -273,7 +267,6 @@ class PaymentCheck extends Command
         $this->line('Langganan aktif belum bayar sama sekali: ' . $counts['unpaid']);
         $this->line('Tarif tidak valid (dilewati): ' . $counts['invalid']);
         $this->line('Target tidak lengkap (dilewati): ' . $counts['missing_router_data']);
-        $this->line('cust_id dipakai beberapa langganan (dilewati): ' . $counts['shared_cust_id']);
         $this->line('Kandidat isolir: ' . count($targets));
         $this->line('Sisa tagihan diketahui sebelum cutoff (tidak termasuk histori tidak pasti): Rp ' . number_format($outstanding, 0, ',', '.'));
 
