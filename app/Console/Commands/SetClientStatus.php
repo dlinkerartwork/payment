@@ -368,7 +368,6 @@ class SetClientStatus extends Command
     {
       $groups = [];
       $skipped = 0;
-      $sharedIds = 0;
       foreach ($candidates as $candidate) {
         $name = (string) $candidate->nama_layanan;
         $supported = stripos($name, 'FTTH') !== false
@@ -383,18 +382,12 @@ class SetClientStatus extends Command
           $skipped++;
           continue;
         }
-        $count = DB::table('langganan')
-          ->join('customer', 'customer.id', '=', 'langganan.customer_id')
-          ->where('customer.cust_id', $candidate->cust_id)
-          ->count();
-        if ($count > 1) {
-          $sharedIds++;
-          continue;
-        }
+        // Each candidate is already scoped to langganan_id. Router
+        // matching/uniqueness is checked inside its own service router.
         $groups[$name][] = $candidate;
       }
 
-      return [$groups, $skipped, $sharedIds];
+      return [$groups, $skipped];
     }
 
     private function activatePaidEarlyMonth()
@@ -402,10 +395,9 @@ class SetClientStatus extends Command
       $start = Carbon::now('Asia/Jakarta')->startOfMonth();
       $candidates = $this->daySixActivationCandidates($start);
 
-      list($groups, $skipped, $sharedIds) = $this->daySixRouterTargetPlan($candidates);
+      list($groups, $skipped) = $this->daySixRouterTargetPlan($candidates);
       $this->line('Tanggal 6 - calon aktivasi: ' . $candidates->count());
       $this->line('Data router tidak lengkap/dikenal, dilewati: ' . $skipped);
-      $this->line('cust_id dipakai beberapa langganan, dilewati: ' . $sharedIds);
       // Remains unreachable while --apply is locked. One failure must not
       // interrupt unrelated subscriptions or be reported as success.
       $targets = [];
