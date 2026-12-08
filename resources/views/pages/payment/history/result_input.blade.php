@@ -246,19 +246,6 @@ input:checked + .slider:before {
                               <i class="material-icons dp48">description</i>
                             </a>
                           @endcan
-                          {{-- Direct receipt deletion is restricted to an isolated local test DB.
-                               Production deletion may change MikroTik service state. --}}
-                          @can('Payment History Delete')
-                            @if(app()->environment('local') && DB::connection()->getDatabaseName() === 'payment_test')
-                              <button type="button"
-                                      class="btn round box-shadow-1 px-2 waves-effect waves-light red darken-2"
-                                      title="Hapus seluruh detail nota dari database testing"
-                                      aria-label="Hapus nota"
-                                      onclick="delete_data({{ (int) $data->id }}, {{ (int) $receiptItems->count() }})">
-                                <i class="material-icons dp48">delete_forever</i>
-                              </button>
-                            @endif
-                          @endcan
                         </div>
                       </td>
                     </tr>
