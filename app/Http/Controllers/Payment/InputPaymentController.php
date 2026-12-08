@@ -341,8 +341,7 @@ class InputPaymentController extends Controller
 			array_push($invoices,$invoice);
 
 		}
-		if (!$this->isIsolatedPaymentTest()
-			&& (int) Carbon::now()->format('d') >= 6
+		if ((int) Carbon::now()->format('d') >= 6
 			&& (int) Carbon::now()->format('d') <= 20
 			&& !empty($invoices)) {
 			// One job per receipt, not per subscription or prepaid month.
@@ -601,8 +600,7 @@ $text .= '
 		}
 
 		
-		if (!$this->isIsolatedPaymentTest()
-			&& (int) Carbon::now()->format('d') >= 6
+		if ((int) Carbon::now()->format('d') >= 6
 			&& (int) Carbon::now()->format('d') <= 20
 			&& !empty($invoices)) {
 			// One job per receipt, not per subscription or prepaid month.
