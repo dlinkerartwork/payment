@@ -30,6 +30,45 @@ class Mikromon
      * Local status changes only after router operation is acknowledged.
      * Called by cron paths; --apply is still hard-blocked in command layer.
      */
+    public function persistSubscriptionStatus($subscriptionId, $status)
+    {
+        if (!(is_int($subscriptionId) || is_string($subscriptionId))
+            || preg_match('/^[1-9][0-9]*$/D', (string) $subscriptionId) !== 1
+            || (string) (int) $subscriptionId !== (string) $subscriptionId
+            || !in_array((string) $status, ['0', '1'], true)) {
+            return false;
+        }
+
+        $serviceName = DB::table('langganan')
+            ->join('layanan', 'layanan.id', '=', 'langganan.layanan_id')
+            ->where('langganan.id', (int) $subscriptionId)
+            ->value('layanan.nama');
+
+        if ($serviceName === null) {
+            return false;
+        }
+
+        if (stripos((string) $serviceName, 'FTTH') !== false) {
+            // FTTH keeps status=0. Its isolated state is stored separately.
+            $isolir = (int) $status === 1 ? 0 : 1;
+            DB::table('langganan')->where('id', (int) $subscriptionId)
+                ->update(['status' => 0, 'isolir' => $isolir]);
+            $actual = DB::table('langganan')->where('id', (int) $subscriptionId)
+                ->first(['status', 'isolir']);
+
+            return $actual !== null
+                && (int) $actual->status === 0
+                && (int) $actual->isolir === $isolir;
+        }
+
+        DB::table('langganan')->where('id', (int) $subscriptionId)
+            ->update(['status' => (int) $status]);
+        $actual = DB::table('langganan')->where('id', (int) $subscriptionId)
+            ->value('status');
+
+        return $actual !== null && (int) $actual === (int) $status;
+    }
+
     protected function applyStatusAfterRouter($subscriptionId, $status, callable $routerWrite, callable $readBack)
     {
         // Reject invalid targets before issuing any RouterOS write.
@@ -41,28 +80,13 @@ class Mikromon
             return false;
         }
 
-        return RouterStatusCommitter::commit($routerWrite, function () use ($subscriptionId, $status) {
-            $serviceName = DB::table('langganan')
-                ->join('layanan', 'layanan.id', '=', 'langganan.layanan_id')
-                ->where('langganan.id', (int) $subscriptionId)
-                ->value('layanan.nama');
-
-            if (stripos((string) $serviceName, 'FTTH') !== false) {
-                // FTTH keeps status=0. Its isolated state is stored separately.
-                $isolir = (int) $status === 1 ? 0 : 1;
-                DB::table('langganan')->where('id', (int) $subscriptionId)
-                    ->update(['isolir' => $isolir]);
-                $actual = DB::table('langganan')->where('id', (int) $subscriptionId)
-                    ->value('isolir');
-                return $actual !== null && (int) $actual === $isolir;
-            }
-
-            DB::table('langganan')->where('id', (int) $subscriptionId)
-                ->update(['status' => (int) $status]);
-            $actual = DB::table('langganan')->where('id', (int) $subscriptionId)
-                ->value('status');
-            return $actual !== null && (int) $actual === (int) $status;
-        }, $readBack);
+        return RouterStatusCommitter::commit(
+            $routerWrite,
+            function () use ($subscriptionId, $status) {
+                return $this->persistSubscriptionStatus($subscriptionId, $status);
+            },
+            $readBack
+        );
     }
 
 	public function setMikrotik($arrLgn,$nama_lyn,$status,$returnVerified = false){
@@ -429,8 +453,8 @@ class Mikromon
 
             return true;
           },
-          function () {
-            return true;
+          function () use ($lgn_id, $status) {
+            return $this->persistSubscriptionStatus($lgn_id, $status);
           },
           function () use ($client, $entryId, $profile, $cust_id) {
             $latestSecret = $client->query(
@@ -506,8 +530,8 @@ class Mikromon
               $client->query($query)->read()
             );
           },
-          function () {
-            return true;
+          function () use ($lgn_id, $status) {
+            return $this->persistSubscriptionStatus($lgn_id, $status);
           },
           function () use ($client, $entryId, $disabled, $cust_id) {
             $latest = $client->query(
@@ -559,9 +583,9 @@ class Mikromon
             $client->query($query)->read()
           );
         },
-        function () {
-          return true;
-        },
+        function () use ($lgn_id, $status) {
+            return $this->persistSubscriptionStatus($lgn_id, $status);
+          },
         function () use ($client, $username, $disabled) {
           $latest = $client->query(
             new Query('/tool/user-manager/user/print')
