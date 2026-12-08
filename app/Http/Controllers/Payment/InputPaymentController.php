@@ -91,6 +91,19 @@ class InputPaymentController extends Controller
         return $response;
     }
 
+    private function markActiveBeforeRouter($subscription)
+    {
+        $serviceName = DB::table('layanan')
+            ->where('id', $subscription->layanan_id)
+            ->value('nama');
+
+        // FTTH is activated in the isolir column only after router update.
+        if (stripos((string) $serviceName, 'FTTH') === false) {
+            $subscription->status = 1;
+            $subscription->save();
+        }
+    }
+
     private function deferRouterUpdate($submissionKey, $subscriptionId, $custId, $username)
     {
         // This insert is part of the invoice transaction and survives a
@@ -296,8 +309,7 @@ class InputPaymentController extends Controller
 				
 				
 				$langganan = Langganan::find($langganan_id[$i]);
-				$langganan->status=1;
-				$langganan->save();
+				$this->markActiveBeforeRouter($langganan);
 				// Preserve the legacy payment_date for subscription checks and cron.
 				// New fields distinguish cash receipt date from billing allocation.
 				$invoice->received_at = Carbon::now();
@@ -328,8 +340,7 @@ class InputPaymentController extends Controller
 				$invoice->payment_date=$tgl_bayar;
 			}
 			$langganan = Langganan::find($request->langganan_id);
-			$langganan->status=1;
-			$langganan->save();
+			$this->markActiveBeforeRouter($langganan);
 			// Preserve the legacy payment_date for subscription checks and cron.
 			// New fields distinguish cash receipt date from billing allocation.
 			$invoice->received_at = Carbon::now();
@@ -588,8 +599,7 @@ $text .= '
 			$invoice->save();
 			if(Carbon::parse($tanggal[$j])==Carbon::today()){
 				$langganan = Langganan::find($langganan_id[$j]);
-				$langganan->status=1;
-				$langganan->save();
+				$this->markActiveBeforeRouter($langganan);
 				$this->deferRouterUpdate($request->input('submission_key'), $langganan_id[$j], $customer->cust_id, $langganan->username);
 			}
 			 
