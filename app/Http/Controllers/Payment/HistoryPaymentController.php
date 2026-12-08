@@ -295,11 +295,16 @@ class HistoryPaymentController extends Controller
       }
 
       try {
+        $routerUsername = (
+          Str::contains(strtoupper($serviceName), 'HOTSPOT')
+          && !$isBinding
+        ) ? ($subscription->username ?: null) : null;
+
         $response = $mikro->updateMikrotik(
           $subscription->id,
           $customer->cust_id,
           0,
-          $subscription->username ? $subscription->username : null
+          $routerUsername
         );
         $parts = explode(',', (string) $response, 2);
         if (($parts[0] ?? '') !== 'success') {
