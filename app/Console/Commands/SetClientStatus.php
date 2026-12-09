@@ -141,7 +141,7 @@ class SetClientStatus extends Command
       $subscriptions = DB::table('langganan')
         ->leftJoin('customer', 'customer.id', '=', 'langganan.customer_id')
         ->leftJoin('layanan', 'layanan.id', '=', 'langganan.layanan_id')
-        ->select('langganan.id', 'langganan.status', 'langganan.isolir', 'langganan.harga',
+        ->select('langganan.id', 'langganan.status', 'langganan.harga',
           'langganan.harga_pajak', 'customer.nama AS nama_customer', 'layanan.nama AS nama_layanan')
         ->orderBy('langganan.id')->get();
 
@@ -169,8 +169,7 @@ class SetClientStatus extends Command
           continue;
         }
 
-        $isFtth = stripos((string) $subscription->nama_layanan, 'FTTH') !== false;
-        $isActive = $isFtth ? (int) $subscription->isolir !== 1 : (int) $subscription->status === 1;
+        $isActive = (int) $subscription->status === 1;
         $group = $isActive ? 'aktif' : 'tidak_aktif';
         $charge = (int) $subscription->harga + (int) $subscription->harga_pajak;
         if ($charge <= 0) {
@@ -242,7 +241,7 @@ class SetClientStatus extends Command
       $this->info('PREVIEW SAJA - tidak ada perubahan database atau MikroTik');
       $this->line('Periode tagihan: ' . $start->format('Y-m'));
       $this->line('Langganan NON AKTIF dikecualikan (semua status): ' . $excluded);
-      foreach (['aktif' => 'AKTIF (FTTH isolir=0/null atau layanan lain status=1)', 'tidak_aktif' => 'TIDAK AKTIF (FTTH isolir=1 atau layanan lain status selain 1)'] as $key => $label) {
+      foreach (['aktif' => 'AKTIF (langganan.status=1)', 'tidak_aktif' => 'TIDAK AKTIF (langganan.status=0)'] as $key => $label) {
         $data = $groups[$key];
         $this->line('--- ' . $label . ' ---');
         $this->line('Lunas: ' . $data['paid']);
@@ -344,7 +343,7 @@ class SetClientStatus extends Command
         ->join('customer', 'customer.id', '=', 'langganan.customer_id')
         ->join('layanan', 'layanan.id', '=', 'langganan.layanan_id')
         ->whereRaw("UPPER(TRIM(customer.nama)) <> 'NON AKTIF'")
-        ->select('langganan.id AS langganan_id', 'langganan.status', 'langganan.isolir',
+        ->select('langganan.id AS langganan_id', 'langganan.status',
           'langganan.harga', 'langganan.harga_pajak', 'customer.nama AS nama_customer',
           'langganan.layanan_id', 'langganan.username',
           'customer.cust_id', 'layanan.nama AS nama_layanan')
@@ -357,9 +356,7 @@ class SetClientStatus extends Command
             $subscription->nama_customer,
             (int) $subscription->harga + (int) $subscription->harga_pajak,
             $allocation ? $allocation->first_five : 0,
-            $allocation ? $allocation->prepaid_before : 0,
-            $subscription->nama_layanan,
-            $subscription->isolir
+            $allocation ? $allocation->prepaid_before : 0
           );
         })->values();
     }
