@@ -230,45 +230,31 @@ class HistoryPaymentController extends Controller
   }
 
   /**
-   * A multi-line receipt must be reconciled as one operation. Old endpoints
-   * cannot safely delete a single line and change MikroTik subscription state.
+   * Delete one history row as a customer-wide operation:
+   * isolate every subscription first, then remove every invoice for that customer.
+   * Router changes cannot be rolled back, so successful status updates remain
+   * recorded if another router fails; invoice history remains for a safe retry.
    */
-  private function isGroupedReceipt($invoice)
-  {
-    if (!$invoice->nomor) {
-      return false;
-    }
-    return Invoice::where('nomor', $invoice->nomor)
-      ->where('customer_id', $invoice->customer_id)
-      ->where('user_id', $invoice->user_id)
-      ->where('id', '<>', $invoice->id)
-      ->exists();
-  }
-
   public function delete(Request $request)
   {
-    $invoice = Invoice::findOrFail($request->id);
+    $data = $request->validate([
+      'id' => ['required', 'integer', 'min:1'],
+    ]);
 
-    if ($this->isGroupedReceipt($invoice)) {
-      return back()->with('error',
-        'Invoice gabungan tidak dapat dihapus per detail. Gunakan proses koreksi transaksi terkontrol.');
-    }
-
+    $invoice = Invoice::findOrFail($data['id']);
     $customer = Customer::find($invoice->customer_id);
+
     if (!$customer) {
-      return back()->with('error', 'Customer tidak ditemukan.');
+      return back()->with('error', 'Customer tidak ditemukan. Riwayat pembayaran tidak dihapus.');
     }
 
-    // A history record belongs to one langganan_id. Deleting it must only
-    // affect that subscription, never other services owned by the customer.
-    // Router changes are external side effects: commit the local status only
-    // after the corresponding router target reports success.
-    $subscriptions = $invoice->langganan_id
-      ? Langganan::where('id', $invoice->langganan_id)->get()
-      : collect();
+    $subscriptions = Langganan::where('customer_id', $customer->id)
+      ->orderBy('id')
+      ->get();
 
     if ($subscriptions->isEmpty()) {
-      return back()->with('error', 'Langganan pada invoice tidak ditemukan. Invoice tidak dihapus.');
+      return back()->with('error',
+        'Customer tidak memiliki langganan. Riwayat pembayaran tidak dihapus.');
     }
 
     $mikro = new Mikromon();
@@ -282,23 +268,23 @@ class HistoryPaymentController extends Controller
         continue;
       }
 
-      $serviceName = (string) $service->nama;
-      $isBinding = Str::contains(strtoupper($serviceName), 'HOTSPOT')
-        && Str::contains(strtoupper($serviceName), 'BINDING');
+      $serviceName = strtoupper((string) $service->nama);
+      $isHotspot = Str::contains($serviceName, 'HOTSPOT');
+      $isBinding = $isHotspot && Str::contains($serviceName, 'BINDING');
 
-      // CustomerController treats all subscriptions with the same binding
-      // service ID as one router binding. Perform that router action once and
-      // synchronize every matching local subscription together.
+      // One customer/service binding represents one router entry. Isolate it
+      // once, then synchronize local state for every subscription in the group.
       $bindingKey = $customer->id . ':' . $subscription->layanan_id;
       if ($isBinding && isset($processedBindingGroups[$bindingKey])) {
         continue;
       }
 
       try {
-        $routerUsername = (
-          Str::contains(strtoupper($serviceName), 'HOTSPOT')
-          && !$isBinding
-        ) ? ($subscription->username ?: null) : null;
+        // User Manager is identified by its unique username; other service
+        // types are resolved by updateMikrotik using their own router domain.
+        $routerUsername = ($isHotspot && !$isBinding)
+          ? ($subscription->username ?: null)
+          : null;
 
         $response = $mikro->updateMikrotik(
           $subscription->id,
@@ -306,10 +292,14 @@ class HistoryPaymentController extends Controller
           0,
           $routerUsername
         );
+
         $parts = explode(',', (string) $response, 2);
         if (($parts[0] ?? '') !== 'success') {
           $failedServices[] = $serviceName . ' (langganan #' . $subscription->id . '): '
             . ($parts[1] ?? 'isolir router gagal');
+          if ($isBinding) {
+            $processedBindingGroups[$bindingKey] = true;
+          }
           continue;
         }
 
@@ -317,29 +307,46 @@ class HistoryPaymentController extends Controller
           $groupSubscriptions = Langganan::where('customer_id', $customer->id)
             ->where('layanan_id', $subscription->layanan_id)
             ->get();
+
           foreach ($groupSubscriptions as $groupSubscription) {
-            $mikro->persistSubscriptionStatus($groupSubscription->id, 0);
+            if (!$mikro->persistSubscriptionStatus($groupSubscription->id, 0)) {
+              $failedServices[] = $serviceName . ' (langganan #' . $groupSubscription->id
+                . '): status database gagal diperbarui';
+            }
           }
+
           $processedBindingGroups[$bindingKey] = true;
-        } else {
-          $mikro->persistSubscriptionStatus($subscription->id, 0);
         }
+        // For other services updateMikrotik verifies router state and persists
+        // the matching langganan status before returning success.
       } catch (\Throwable $exception) {
         report($exception);
-        $failedServices[] = $serviceName . ' (langganan #' . $subscription->id . '): terjadi kesalahan saat mengisolir router';
+        $failedServices[] = $serviceName . ' (langganan #' . $subscription->id
+          . '): terjadi kesalahan saat mengisolir router';
+        if ($isBinding) {
+          $processedBindingGroups[$bindingKey] = true;
+        }
       }
     }
 
     if (!empty($failedServices)) {
       return back()->with('error',
-        'Invoice tidak dihapus karena isolir belum berhasil untuk semua langganan: '
-        . implode('; ', $failedServices)
-        . '. Langganan yang berhasil diisolir sudah diperbarui statusnya; ulangi setelah kendala diperbaiki.');
+        'Seluruh riwayat pembayaran customer tidak dihapus karena isolasi belum berhasil '
+        . 'untuk semua langganan: ' . implode('; ', $failedServices)
+        . '. Status langganan yang berhasil diisolir sudah disimpan; perbaiki kendala lalu ulangi penghapusan.');
     }
 
-    $invoice->delete();
+    // Invoice is the payment-history and cash-receipt detail table. Delete all
+    // records for this customer only after every subscription is isolated.
+    $deletedCount = DB::transaction(function () use ($customer) {
+      return Invoice::where('customer_id', $customer->id)
+        ->lockForUpdate()
+        ->delete();
+    }, 3);
+
     return redirect(route('payment_history.index'))
-      ->with('success', 'Invoice dihapus dan langganan terkait berhasil diisolir.');
+      ->with('success',
+        $deletedCount . ' riwayat pembayaran customer dihapus dan seluruh langganan berhasil diisolir.');
   }
 
   public function deletemultiple(Request $request)
