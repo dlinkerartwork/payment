@@ -11,16 +11,14 @@ namespace App\Support;
  */
 class DaySixActivationDecision
 {
-    public static function shouldActivate($status, $customerName, $charge, $receivedFirstFive, $prepaidBeforeMonth, $serviceName = '', $isolir = null)
+    public static function shouldActivate($status, $customerName, $charge, $receivedFirstFive, $prepaidBeforeMonth)
     {
         if (strtoupper(trim((string) $customerName)) === 'NON AKTIF') {
             return false;
         }
 
-        $isFtth = stripos((string) $serviceName, 'FTTH') !== false;
-        // FTTH uses its dedicated isolir column: 1 means isolated.
-        // Other services retain status=1 as active.
-        if ($isFtth ? (int) $isolir !== 1 : (int) $status === 1) {
+        // langganan.status is the sole source of truth for every service.
+        if ((int) $status === 1) {
             return false;
         }
 
