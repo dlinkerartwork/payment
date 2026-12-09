@@ -33,22 +33,13 @@ class PaymentCheck extends Command
             ->get()
             ->keyBy('langganan_id');
 
-        // Only currently active subscriptions can be isolated. FTTH uses
-        // isolir (0/null=active, 1=isolated); other services use status=1.
+        // Only subscriptions currently active by langganan.status can be isolated.
         $subscriptions = DB::table('langganan')
             ->leftJoin('customer', 'customer.id', '=', 'langganan.customer_id')
             ->leftJoin('layanan', 'layanan.id', '=', 'langganan.layanan_id')
-            ->where(function ($query) {
-                $query->where(function ($ftth) {
-                    $ftth->whereRaw("UPPER(COALESCE(layanan.nama, '')) LIKE '%FTTH%'")
-                        ->whereRaw('COALESCE(langganan.isolir, 0) <> 1');
-                })->orWhere(function ($other) {
-                    $other->whereRaw("UPPER(COALESCE(layanan.nama, '')) NOT LIKE '%FTTH%'")
-                        ->where('langganan.status', 1);
-                });
-            })
+            ->where('langganan.status', 1)
             ->select('langganan.id', 'langganan.id AS langganan_id', 'langganan.status',
-                'langganan.isolir', 'langganan.harga', 'langganan.harga_pajak', 'langganan.layanan_id',
+                'langganan.harga', 'langganan.harga_pajak', 'langganan.layanan_id',
                 'langganan.username', 'customer.nama AS nama_customer',
                 'customer.cust_id', 'layanan.nama AS nama_layanan')
             ->orderBy('langganan.id')
@@ -78,9 +69,7 @@ class PaymentCheck extends Command
                 $subscription->status,
                 $subscription->nama_customer,
                 $charge,
-                $received,
-                $subscription->nama_layanan,
-                $subscription->isolir
+                $received
             )) {
                 continue; // Paid, exempt or inactive: never write to router.
             }
