@@ -365,6 +365,7 @@ class SetClientStatus extends Command
     {
       $groups = [];
       $skipped = 0;
+      $shared = 0;
       foreach ($candidates as $candidate) {
         $name = (string) $candidate->nama_layanan;
         $supported = stripos($name, 'FTTH') !== false
@@ -380,7 +381,11 @@ class SetClientStatus extends Command
             ->whereRaw("UPPER(COALESCE(layanan.nama, '')) LIKE '%HOTSPOT%'")
             ->whereRaw("UPPER(COALESCE(layanan.nama, '')) NOT LIKE '%BINDING%'")
             ->count() > 1;
-        if (!$supported || !$candidate->cust_id || $userMissing || $userShared) {
+        if ($userShared) {
+          $shared++;
+          continue;
+        }
+        if (!$supported || !$candidate->cust_id || $userMissing) {
           $skipped++;
           continue;
         }
@@ -389,7 +394,7 @@ class SetClientStatus extends Command
         $groups[$name][] = $candidate;
       }
 
-      return [$groups, $skipped];
+      return [$groups, $skipped, $shared];
     }
 
     private function activatePaidEarlyMonth()
