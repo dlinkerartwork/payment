@@ -48,19 +48,6 @@ class Mikromon
             return false;
         }
 
-        if (stripos((string) $serviceName, 'FTTH') !== false) {
-            // FTTH keeps status=0. Its isolated state is stored separately.
-            $isolir = (int) $status === 1 ? 0 : 1;
-            DB::table('langganan')->where('id', (int) $subscriptionId)
-                ->update(['status' => 0, 'isolir' => $isolir]);
-            $actual = DB::table('langganan')->where('id', (int) $subscriptionId)
-                ->first(['status', 'isolir']);
-
-            return $actual !== null
-                && (int) $actual->status === 0
-                && (int) $actual->isolir === $isolir;
-        }
-
         DB::table('langganan')->where('id', (int) $subscriptionId)
             ->update(['status' => (int) $status]);
         $actual = DB::table('langganan')->where('id', (int) $subscriptionId)
