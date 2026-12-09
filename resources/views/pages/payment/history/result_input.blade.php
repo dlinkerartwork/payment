@@ -246,6 +246,15 @@ input:checked + .slider:before {
                               <i class="material-icons dp48">description</i>
                             </a>
                           @endcan
+                          @can('Payment History Delete')
+                            <button type="button"
+                               class="btn round box-shadow-1 px-2 waves-effect waves-light red darken-1"
+                               onclick="confirmDeletePayment({{$data->id}})"
+                               title="Hapus seluruh pembayaran customer dan isolir semua langganan"
+                               aria-label="Hapus seluruh pembayaran customer">
+                              <i class="material-icons dp48">delete</i>
+                            </button>
+                          @endcan
                         </div>
                       </td>
                     </tr>
@@ -422,6 +431,24 @@ input:checked + .slider:before {
         // AJAX request
         
     });
+    function confirmDeletePayment(invoiceId) {
+      swal({
+        title: "Hapus seluruh pembayaran customer?",
+        text: "Semua riwayat pembayaran customer akan dihapus dan seluruh langganannya (FTTH, PPPoE, Hotspot) akan diisolir. Jika ada router yang gagal, riwayat pembayaran tetap disimpan.",
+        icon: "warning",
+        dangerMode: true,
+        buttons: {
+          cancel: "Batal",
+          confirm: "Ya, isolir dan hapus"
+        }
+      }).then(function (confirmed) {
+        if (confirmed) {
+          $("#invoice_delete_id").val(invoiceId);
+          $("#form_delete").submit();
+        }
+      });
+    }
+
 $("#btn_export").on('click',function() {
   $("#form_export").submit();
 });
