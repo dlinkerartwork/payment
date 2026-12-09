@@ -97,7 +97,7 @@ class InputPaymentController extends Controller
             ->where('id', $subscription->layanan_id)
             ->value('nama');
 
-        // FTTH is activated in the isolir column only after router update.
+        // FTTH status is committed by the router update after acknowledgement.
         if (stripos((string) $serviceName, 'FTTH') === false) {
             $subscription->status = 1;
             $subscription->save();
