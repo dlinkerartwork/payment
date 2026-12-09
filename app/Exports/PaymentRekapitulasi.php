@@ -2,76 +2,46 @@
 
 namespace App\Exports;
 
-use App\Models\Customer;
+use App\Services\PaymentAnnualRecap;
 use Illuminate\Contracts\View\View;
 use Maatwebsite\Excel\Concerns\FromView;
 use Maatwebsite\Excel\Concerns\WithStyles;
+use Maatwebsite\Excel\Concerns\WithTitle;
+use Maatwebsite\Excel\Concerns\ShouldAutoSize;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use PhpOffice\PhpSpreadsheet\Style\Alignment;
 use PhpOffice\PhpSpreadsheet\Style\Border;
-use Maatwebsite\Excel\Concerns\WithTitle;
-
-use Maatwebsite\Excel\Concerns\ShouldAutoSize;
-use Auth;
 
 class PaymentRekapitulasi implements FromView, WithStyles, WithTitle, ShouldAutoSize
 {
-    private $customer,$tahun;
+    private $tahun;
+    private $recap;
 
-    function __construct($tahun)
+    public function __construct($tahun)
     {
-      $this->tahun = $tahun;
-      $this->customer = Customer::all();
+        $this->tahun = (int) $tahun;
+        $this->recap = (new PaymentAnnualRecap())->build($this->tahun);
     }
 
-     public function styles(Worksheet $sheet)
+    public function styles(Worksheet $sheet)
     {
-
-      $sheet->getStyle('A1:M1')->getAlignment()->applyFromArray(
-        array('horizontal' => Alignment::HORIZONTAL_CENTER,'vertical'=>Alignment::VERTICAL_CENTER)
-      );
-      $sheet->getStyle('A2:M'.strval(1+$this->customer->count()))->applyFromArray(
-              array('borders' => array(
-                    'allBorders' => array(
-                        'borderStyle' => Border::BORDER_THIN,
-                        'color' => array('argb' => '00000000'),
-                    ),
-            )
-          )
-      );
-
-      $sheet->getStyle('A1:M1')->applyFromArray(
-              array('borders' => array(
-                    'allBorders' => array(
-                        'borderStyle' => Border::BORDER_THICK,
-                        'color' => array('argb' => '00000000'),
-                    ),
-            )
-          )
-      );
-
-      $sheet->getStyle('A'.strval(2+$this->customer->count()).':M'.strval(4+$this->customer->count()))->applyFromArray(
-              array('borders' => array(
-                    'allBorders' => array(
-                        'borderStyle' => Border::BORDER_THICK,
-                        'color' => array('argb' => '00000000'),
-                    ),
-            )
-          )
-      );
-
-
+        $lastRow = 4 + $this->recap['rows']->count();
+        $sheet->getStyle('A1:M1')->getAlignment()->applyFromArray([
+            'horizontal' => Alignment::HORIZONTAL_CENTER,
+            'vertical' => Alignment::VERTICAL_CENTER,
+        ]);
+        $sheet->getStyle('A1:M' . $lastRow)->getBorders()->getAllBorders()
+            ->setBorderStyle(Border::BORDER_THIN);
+        $sheet->getStyle('B2:M' . $lastRow)->getNumberFormat()->setFormatCode('#,##0.00');
     }
 
-     public function view(): View
-     {
-         return view('exports.payment_rekapitulasi', [
-             'customer' => $this->customer,
-             'tahun' => $this->tahun
-         ]);
-     }
+    public function view(): View
+    {
+        return view('exports.payment_rekapitulasi',
+            array_merge(['tahun' => $this->tahun], $this->recap));
+    }
 
-     public function title(): string
+    public function title(): string
     {
         return 'Rekapitulasi';
     }

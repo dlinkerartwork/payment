@@ -22,6 +22,18 @@ use Carbon\Carbon;
 class HistoryPaymentController extends Controller
 {
 
+  // Presentation-only grouping; never merge invoices lacking a receipt number.
+  private function receiptGroups($rows)
+  {
+    return $rows->groupBy(function ($row) {
+      if (!$row->nomor) {
+        return 'row:' . $row->id;
+      }
+      return 'receipt:' . $row->customer_id . ':' . $row->user_id . ':' . $row->nomor;
+    });
+  }
+
+
   public function input()
   {
     $pageConfigs = Helper::getPageConfigs();
@@ -34,6 +46,26 @@ class HistoryPaymentController extends Controller
     return view('pages.payment.history.input', compact('pageConfigs', 'breadcrumbs', 'user'));
   }
 
+  /**
+   * The deployed datepicker may display dd/mm/yyyy while the request may also
+   * contain the ISO yyyy-mm-dd format. Reject invalid calendar dates.
+   */
+  private function parseHistoryDate($value, $field)
+  {
+    $format = strpos($value, '/') !== false ? 'd/m/Y' : 'Y-m-d';
+    try {
+      $date = Carbon::createFromFormat('!' . $format, $value);
+      if (!$date || $date->format($format) !== $value) {
+        throw new \InvalidArgumentException('Invalid date');
+      }
+      return $date;
+    } catch (\Exception $exception) {
+      throw \Illuminate\Validation\ValidationException::withMessages([
+        $field => 'Format tanggal tidak valid. Gunakan dd/mm/yyyy atau yyyy-mm-dd.',
+      ]);
+    }
+  }
+
   public function history_input(Request $request)
   {
     $pageConfigs = Helper::getPageConfigs();
@@ -41,28 +73,57 @@ class HistoryPaymentController extends Controller
       ["link" => "/", "name" => __('locale.Home')], ["name" => "History Payment"]
     ];
     
-    $raw_start_date = explode('/',$request->tanggal_awal);
-    $raw_finish_date = explode('/',$request->tanggal_akhir);
-    $start_date = Carbon::create((int)$raw_start_date[2], (int)$raw_start_date[1], (int)$raw_start_date[0], 00,00,00);
-    $finish_date = Carbon::create((int)$raw_finish_date[2], (int)$raw_finish_date[1], (int)$raw_finish_date[0], 23,59,59);
-
-    // echo $request->petugas();return; 
-    if ($request->petugas==-1) {
-      // $invoice = Invoice::where('payment_date', '>=',$start_date)->where('payment_date', '<=',$finish_date)->get();
-      $invoice = DB::table('invoice')->select('invoice.id','invoice.nomor','invoice.nama_layanan','customer.cust_id','customer.nama as nama_customer','customer.alias','invoice.harga','invoice.bayar','invoice.payment_date','users.name as user_name')
-                                     ->join('customer','customer.id','invoice.customer_id')
-                                     ->join('users','users.id','invoice.user_id')
-                                     ->where('payment_date', '>=',$start_date)->where('payment_date', '<=',$finish_date)->get();
-    }else {
-      // $invoice = Invoice::where('user_id', $request->petugas)->where('payment_date', '>=',$start_date)->where('payment_date', '<=',$finish_date)->get();
-      $invoice = DB::table('invoice')->select('invoice.id','invoice.nomor','invoice.nama_layanan','customer.cust_id','customer.nama as nama_customer','customer.alias','invoice.harga','invoice.bayar','invoice.payment_date','users.name as user_name')
-                                     ->join('customer','customer.id','invoice.customer_id')
-                                     ->join('users','users.id','invoice.user_id')
-                                     ->where('user_id', $request->petugas)->where('payment_date', '>=',$start_date)->where('payment_date', '<=',$finish_date)->get();
+    $filters = $request->validate([
+      'tanggal_awal' => 'required|string',
+      'tanggal_akhir' => 'required|string',
+      'petugas' => 'required',
+    ]);
+    $start_date = $this->parseHistoryDate($filters['tanggal_awal'], 'tanggal_awal')->startOfDay();
+    $finish_date = $this->parseHistoryDate($filters['tanggal_akhir'], 'tanggal_akhir')->endOfDay();
+    if ($finish_date->lt($start_date)) {
+      throw \Illuminate\Validation\ValidationException::withMessages([
+        'tanggal_akhir' => 'Tanggal akhir tidak boleh lebih awal dari tanggal awal.',
+      ]);
     }
-	// return dd($invoice);
+
+    // New payments: actual receipt date. Historical records without
+    // received_at: legacy payment_date fallback.
+    $receiptDate = 'COALESCE(invoice.received_at, invoice.payment_date)';
+    $query = DB::table('invoice')
+      ->select('invoice.id','invoice.customer_id','invoice.user_id','invoice.nomor',
+        'invoice.nama_layanan','customer.cust_id','customer.nama as nama_customer',
+        'customer.alias','invoice.harga','invoice.bayar','invoice.payment_date',
+        'invoice.received_at','invoice.billing_period','users.name as user_name')
+      ->leftJoin('customer','customer.id','=','invoice.customer_id')
+      ->leftJoin('users','users.id','=','invoice.user_id')
+      ->whereRaw($receiptDate . ' >= ?', [$start_date->toDateTimeString()])
+      ->whereRaw($receiptDate . ' <= ?', [$finish_date->toDateTimeString()]);
+
+    if ((string) $filters['petugas'] !== '-1') {
+      $query->where('invoice.user_id', $filters['petugas']);
+    }
+    $invoice = $query->orderBy('invoice.id')->get();
+    // Actual recorded cash totals reconcile to Penerimaan Kas. The legacy
+    // fallback is useful for finding old invoices, but is not proof of when
+    // money was received and must not be added to the cash total.
+    $confirmedCashTotal = $invoice->filter(function ($line) {
+      return $line->received_at !== null;
+    })->sum('bayar');
+    $historicalFallbackTotal = $invoice->filter(function ($line) {
+      return $line->received_at === null;
+    })->sum('bayar');
+    $confirmedDetailCount = $invoice->filter(function ($line) {
+      return $line->received_at !== null;
+    })->count();
+    $historicalDetailCount = $invoice->filter(function ($line) {
+      return $line->received_at === null;
+    })->count();
+
     $petugas = $request->petugas;
-    return view('pages.payment.history.result_input', compact('pageConfigs', 'breadcrumbs', 'invoice','start_date','finish_date','petugas'));
+    $receiptGroups = $this->receiptGroups($invoice);
+    return view('pages.payment.history.result_input', compact('pageConfigs', 'breadcrumbs', 'invoice', 'receiptGroups',
+      'start_date', 'finish_date', 'petugas', 'confirmedCashTotal',
+      'historicalFallbackTotal', 'confirmedDetailCount', 'historicalDetailCount'));
   }
 
   
@@ -82,7 +143,8 @@ class HistoryPaymentController extends Controller
       $invoice = Invoice::where('user_id', Auth::id())->get();
     }
 
-    return view('pages.payment.history.index', compact('pageConfigs', 'breadcrumbs', 'invoice'));
+    $receiptGroups = $this->receiptGroups($invoice);
+    return view('pages.payment.history.index', compact('pageConfigs', 'breadcrumbs', 'invoice', 'receiptGroups'));
   }
 
   public function show($id)
@@ -92,8 +154,23 @@ class HistoryPaymentController extends Controller
       ["link" => "/", "name" => __('locale.Home')], ["name" => "History Payment"]
     ];
 
-    $invoice = Invoice::find($id);
-    return view('pages.payment.history.detail', compact('pageConfigs', 'breadcrumbs', 'invoice'));
+    $invoice = Invoice::with(['customer', 'user'])->findOrFail($id);
+    // A receipt number may have multiple service lines. Scope by customer as
+    // well to avoid accidentally combining unrelated historical records.
+    $invoiceItems = $invoice->nomor
+      ? Invoice::where('nomor', $invoice->nomor)
+          ->where('customer_id', $invoice->customer_id)
+          ->where('user_id', $invoice->user_id)
+          ->orderBy('id')
+          ->get()
+      : collect([$invoice]);
+    $totalHarga = $invoiceItems->sum('harga');
+    $totalBayar = $invoiceItems->sum('bayar');
+
+    return view('pages.payment.history.detail', compact(
+      'pageConfigs', 'breadcrumbs', 'invoice', 'invoiceItems',
+      'totalHarga', 'totalBayar'
+    ));
   }
 
   public function edit($id)
@@ -109,69 +186,178 @@ class HistoryPaymentController extends Controller
 
   public function update(Request $request,$id)
   {
-    $invoice = Invoice::find($id);
-    $invoice->bayar = $request->nominal_baru;
-    $invoice->save();
-    return redirect(route('payment_history.show',$invoice->id))->with('success','Nominal pembayaran berhasil diubah!');
+    // Correct an allocation, not a cash receipt date or service period.
+    $data = $request->validate([
+      'nominal_baru' => ['required', 'regex:/^[0-9]+(?:\\.0{1,2})?$/'],
+    ]);
+    $newAmount = (int) $data['nominal_baru'];
+
+    $result = DB::transaction(function () use ($id, $newAmount) {
+      // Serialize edits with other corrections for the same subscription.
+      $initial = Invoice::findOrFail($id);
+      $subscription = Langganan::where('id', $initial->langganan_id)
+        ->lockForUpdate()->first();
+      $invoice = Invoice::where('id', $id)->lockForUpdate()->firstOrFail();
+
+      // The original invoice price preserves the tariff applied to this
+      // particular historical billing period.
+      $charge = (int) $invoice->harga;
+      $period = Carbon::parse($invoice->billing_period ?: $invoice->payment_date)
+        ->startOfMonth();
+      $end = $period->copy()->addMonth();
+
+      $paidInOtherReceipts = DB::table('invoice')
+        ->where('langganan_id', $invoice->langganan_id)
+        ->where('id', '<>', $invoice->id)
+        ->whereRaw('COALESCE(billing_period, DATE(payment_date)) >= ?', [$period->toDateString()])
+        ->whereRaw('COALESCE(billing_period, DATE(payment_date)) < ?', [$end->toDateString()])
+        ->sum('bayar');
+
+      if ($charge <= 0 || $newAmount + (int) $paidInOtherReceipts > $charge) {
+        throw \Illuminate\Validation\ValidationException::withMessages([
+          'nominal_baru' => 'Nominal melebihi sisa tagihan layanan untuk bulan ini. Maksimal Rp '
+            . number_format(max(0, $charge - (int) $paidInOtherReceipts), 0, '.', ','),
+        ]);
+      }
+
+      $invoice->bayar = $newAmount;
+      $invoice->save();
+      return $invoice;
+    }, 3);
+
+    return redirect(route('payment_history.show', $result->id))
+      ->with('success', 'Nominal pembayaran diperbarui. Status koneksi layanan tidak diubah.');
   }
 
+  /**
+   * Delete one history row as a customer-wide operation:
+   * isolate every subscription first, then remove every invoice for that customer.
+   * Router changes cannot be rolled back, so successful status updates remain
+   * recorded if another router fails; invoice history remains for a safe retry.
+   */
   public function delete(Request $request)
   {
-    $invoice = Invoice::find($request->id);
+    $data = $request->validate([
+      'id' => ['required', 'integer', 'min:1'],
+    ]);
 
+    $invoice = Invoice::findOrFail($data['id']);
     $customer = Customer::find($invoice->customer_id);
-    $langganan_id= $invoice->langganan_id;
-    $langganan = Langganan::find($langganan_id);
-    
-    if($langganan){
-      $mikro = New Mikromon();
-      $res = $mikro->updateMikrotik($langganan_id,$customer->cust_id,0,$langganan->username?$langganan->username:null);
-      $stat = explode(',',$res);
-			if($stat[0] == "success"){
-        $langganan->status = 0;
-        $langganan->save();
-        $invoice->delete();
-        return redirect(route('payment_history.index'))->with('success','Invoice has been deleted!');
+
+    if (!$customer) {
+      return back()->with('error', 'Customer tidak ditemukan. Riwayat pembayaran tidak dihapus.');
+    }
+
+    $subscriptions = Langganan::where('customer_id', $customer->id)
+      ->orderBy('id')
+      ->get();
+
+    if ($subscriptions->isEmpty()) {
+      return back()->with('error',
+        'Customer tidak memiliki langganan. Riwayat pembayaran tidak dihapus.');
+    }
+
+    $mikro = new Mikromon();
+    $failedServices = [];
+    $processedBindingGroups = [];
+
+    foreach ($subscriptions as $subscription) {
+      $service = Layanan::find($subscription->layanan_id);
+      if (!$service) {
+        $failedServices[] = 'Langganan #' . $subscription->id . ': layanan tidak ditemukan';
+        continue;
+      }
+
+      $serviceName = strtoupper((string) $service->nama);
+      $isHotspot = Str::contains($serviceName, 'HOTSPOT');
+      $isBinding = $isHotspot && Str::contains($serviceName, 'BINDING');
+
+      // One customer/service binding represents one router entry. Isolate it
+      // once, then synchronize local state for every subscription in the group.
+      $bindingKey = $customer->id . ':' . $subscription->layanan_id;
+      if ($isBinding && isset($processedBindingGroups[$bindingKey])) {
+        continue;
+      }
+
+      try {
+        // User Manager is identified by its unique username; other service
+        // types are resolved by updateMikrotik using their own router domain.
+        $routerUsername = ($isHotspot && !$isBinding)
+          ? ($subscription->username ?: null)
+          : null;
+
+        $response = $mikro->updateMikrotik(
+          $subscription->id,
+          $customer->cust_id,
+          0,
+          $routerUsername
+        );
+
+        $parts = explode(',', (string) $response, 2);
+        if (($parts[0] ?? '') !== 'success') {
+          $failedServices[] = $serviceName . ' (langganan #' . $subscription->id . '): '
+            . ($parts[1] ?? 'isolir router gagal');
+          if ($isBinding) {
+            $processedBindingGroups[$bindingKey] = true;
+          }
+          continue;
+        }
+
+        if ($isBinding) {
+          $groupSubscriptions = Langganan::where('customer_id', $customer->id)
+            ->where('layanan_id', $subscription->layanan_id)
+            ->get();
+
+          foreach ($groupSubscriptions as $groupSubscription) {
+            if (!$mikro->persistSubscriptionStatus($groupSubscription->id, 0)) {
+              $failedServices[] = $serviceName . ' (langganan #' . $groupSubscription->id
+                . '): status database gagal diperbarui';
+            }
+          }
+
+          $processedBindingGroups[$bindingKey] = true;
+        }
+        // For other services updateMikrotik verifies router state and persists
+        // the matching langganan status before returning success.
+      } catch (\Throwable $exception) {
+        report($exception);
+        $failedServices[] = $serviceName . ' (langganan #' . $subscription->id
+          . '): terjadi kesalahan saat mengisolir router';
+        if ($isBinding) {
+          $processedBindingGroups[$bindingKey] = true;
+        }
       }
     }
 
-    return redirect(route('payment_history.index'))->with('error','Cannot delete Invoice!');
+    if (!empty($failedServices)) {
+      return back()->with('error',
+        'Seluruh riwayat pembayaran customer tidak dihapus karena isolasi belum berhasil '
+        . 'untuk semua langganan: ' . implode('; ', $failedServices)
+        . '. Status langganan yang berhasil diisolir sudah disimpan; perbaiki kendala lalu ulangi penghapusan.');
+    }
+
+    // Invoice is the payment-history and cash-receipt detail table. Delete all
+    // records for this customer only after every subscription is isolated.
+    $deletedCount = DB::transaction(function () use ($customer) {
+      return Invoice::where('customer_id', $customer->id)
+        ->lockForUpdate()
+        ->delete();
+    }, 3);
+
+    return redirect(route('payment_history.index'))
+      ->with('success',
+        $deletedCount . ' riwayat pembayaran customer dihapus dan seluruh langganan berhasil diisolir.');
   }
-  
+
   public function deletemultiple(Request $request)
   {
-      $ids = $request->ids;
-
-      if (!$ids) {
-          return back()->with('error', 'Tidak ada invoice yang dipilih');
-      }
-      foreach($ids as $id){
-        $invoice = Invoice::find($id);
-
-        $customer = Customer::find($invoice->customer_id);
-        $langganan_id= $invoice->langganan_id;
-        $langganan = Langganan::find($langganan_id);
-        
-        if($langganan){
-          $mikro = New Mikromon();
-          $res = $mikro->updateMikrotik($langganan_id,$customer->cust_id,0,$langganan->username?$langganan->username:null);
-          $stat = explode(',',$res);
-          if($stat[0] == "success"){
-            $langganan->status = 0;
-            $langganan->save();
-            $invoice->delete();
-            
-          }else{
-            return redirect(route('payment_history.index'))->with('error',$stat[1]);
-          }
-        }
-      }
-      
-      // Invoice::whereIn('id', $ids)->delete();
-
-      return back()->with('success', count($ids) . ' invoice berhasil dihapus');
+    // The legacy batch path can partially delete records if a MikroTik
+    // operation fails mid-loop. A DB transaction cannot roll back router
+    // changes, so reject the entire request until reconciliation is designed.
+    return back()->with('error',
+      'Hapus massal dinonaktifkan untuk mencegah penghapusan sebagian transaksi. Gunakan koreksi manual yang diaudit.');
   }
-  
+
 
   public function export()
   {

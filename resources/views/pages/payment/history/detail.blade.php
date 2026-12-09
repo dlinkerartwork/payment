@@ -91,19 +91,46 @@
                       </div>
 
 
-                      <div class="input-field col l12 m12" id="nama_layanan_field">
-                        <label for="nama_layanan">Nama Layanan*</label>
-                        <input class="validate" id="nama_layanan" readonly placeholder="" name="nama_layanan" type="text" value="{{$invoice->nama_layanan}}">
-                      </div>
-
-                      <div class="input-field col l12 m12">
-                        <label for="harga">Harga*</label>
-                        <input class="validate" readonly id="harga" placeholder="" name="harga" type="text" value="{{number_format($invoice->harga,0,".",",")}}">
-                      </div>
-
-                      <div class="input-field col l12 m12" id="nominal_pajak_field">
-                        <label for="bayar">Jumlah Bayar*</label>
-                        <input class="validate" id="bayar" placeholder="" readonly required name="bayar" type="text" value="{{number_format($invoice->bayar,0,".",",")}}">
+                      <div class="col s12" style="margin:16px 0;">
+                        <h6>Rincian Layanan — Invoice {{$invoice->nomor}}</h6>
+                        <table class="striped responsive-table">
+                          <thead>
+                            <tr>
+                              <th>Layanan</th>
+                              <th>Harga</th>
+                              <th>Bayar</th>
+                              <th>Periode Tagihan</th>
+                              <th>Tanggal Diterima</th>
+                              <th>Aksi Detail</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            @foreach ($invoiceItems as $item)
+                              <tr>
+                                <td>{{$item->nama_layanan}}</td>
+                                <td>Rp {{number_format($item->harga,0,".",",")}}</td>
+                                <td>Rp {{number_format($item->bayar,0,".",",")}}</td>
+                                <td>{{\Carbon\Carbon::parse($item->billing_period ?: $item->payment_date)->format('m/Y')}}</td>
+                                <td>{{$item->received_at ?: 'Tidak tercatat (historis)'}}</td>
+                                <td>
+                                  @can('Payment History Update')
+                                    <a href="{{route('payment_history.edit',$item->id)}}">Edit nominal</a>
+                                  @endcan
+                                </td>
+                              </tr>
+                            @endforeach
+                          </tbody>
+                          <tfoot>
+                            <tr>
+                              <th>Total</th>
+                              <th>Rp {{number_format($totalHarga,0,".",",")}}</th>
+                              <th>Rp {{number_format($totalBayar,0,".",",")}}</th>
+                              <th></th>
+                              <th></th>
+                              <th></th>
+                            </tr>
+                          </tfoot>
+                        </table>
                       </div>
 
                       <div class="input-field col l12 m12">
@@ -112,21 +139,28 @@
                       </div>
 
                       <div class="input-field col s12">
-                        <button id="btn_print" type="button" class="btn waves-effect waves-light center-align blue darken-2" href="{{route('api.print_invoice')}}">Print
+                        <button id="btn_print" type="button" class="btn waves-effect waves-light center-align blue darken-2" href="{{route('payment_history.print_receipt')}}">Print
                             <i class="material-icons right">print</i>
                           </button>
 
+                        {{-- A multi-line receipt must not offer a misleading
+                             single-row delete action. Detail deletion logic
+                             requires separate reconciliation safeguards. --}}
                         @can ('Payment History Delete')
-                          <button id="tambah-button" class="btn waves-effect waves-light right red darken-2"  onclick="delete_data('{{$invoice->id}}')">Delete
+                        @if ($invoiceItems->count() === 1)
+                          <button id="tambah-button" type="button" class="btn waves-effect waves-light right red darken-2" onclick="delete_data('{{$invoice->id}}')">Delete{{ $invoiceItems->count() > 1 ? ' Nota' : '' }}
                             <i class="material-icons right">delete_forever</i>
                           </button>
+                        @endif
                         @endcan
 
+                        @if ($invoiceItems->count() === 1)
                         @can ('Payment History Update')
                           <a id="edit-button" class="btn waves-effect waves-light right teal darken-2 mr-1" href="{{route('payment_history.edit',$invoice->id)}}">Edit Nominal
                             <i class="material-icons right">edit</i>
                           </a>
                         @endcan
+                        @endif
                       </div>
                     </div>
                   </form>
@@ -197,7 +231,7 @@ $("#btn_print").on('click',function(){
 
   $.ajax({
       type: 'POST',
-      url: "{{route('api.print_invoice')}}",
+      url: "{{route('payment_history.print_receipt')}}",
       data: values,
       statusCode: {
 
@@ -226,7 +260,9 @@ $("#btn_print").on('click',function(){
     function delete_data(id) {
       swal({
        title: "Anda yakin?",
-       text: "Ingin menghapus Invoice?!",
+       text: @json($invoiceItems->count() > 1
+         ? 'Hapus seluruh '.$invoiceItems->count().' detail pada nota ini dari database testing?'
+         : 'Hapus invoice ini dari database testing?'),
        icon: 'warning',
        dangerMode: true,
        buttons: {
@@ -237,10 +273,6 @@ $("#btn_print").on('click',function(){
        if (willDelete) {
          $("#invoice_delete_id").val(id);
          $("#form_delete").submit();
-         swal("Invoice berhasil dihapus!", {
-           icon: "success",
-           title: 'Berhasil',
-         });
        } else {
          swal("Hapus Invoice dibatalkan!", {
            title: 'Dibatalkan',

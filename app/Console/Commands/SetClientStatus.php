@@ -8,12 +8,14 @@ use App\Models\Invoice;
 use App\Models\Langganan;
 use App\Models\Layanan;
 use App\Mikromon;
+use App\Support\RouterBatchRunner;
 use Illuminate\Support\Str;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
 use laravelcollective\remote;
 use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
+use App\Support\DaySixActivationDecision;
 
 class SetClientStatus extends Command
 {
@@ -22,7 +24,7 @@ class SetClientStatus extends Command
      *
      * @var string
      */
-    protected $signature = 'setstatus:cron';
+    protected $signature = 'setstatus:cron {--preview : Simulasi perhitungan bulan tagihan tanpa mengubah MikroTik} {--month= : Bulan simulasi YYYY-MM, hanya untuk preview} {--receipt= : Periksa alokasi nomor nota dalam preview} {--risk-details : Tampilkan ID langganan yang terdeteksi cron lama tetapi belum lunas} {--apply : Aktifkan pembayaran tanggal 1-5 secara eksplisit di router}';
 
     /**
      * The console command description.
@@ -46,45 +48,412 @@ class SetClientStatus extends Command
      *
      * @return int
      */
+    /**
+     * Read-only monthly billing review. This deliberately does not simulate
+     * router state, network profiles, or the legacy bulk-disable sequence.
+     */
+    private function previewBillingStatus()
+    {
+      $requestedMonth = $this->option('month');
+      if ($requestedMonth !== null && $requestedMonth !== '') {
+        if (!preg_match('/^(20[0-9]{2})-(0[1-9]|1[0-2])$/', $requestedMonth)) {
+          $this->error('Format --month tidak valid. Gunakan YYYY-MM, misalnya 2027-01.');
+          return 1;
+        }
+        $start = Carbon::createFromFormat('!Y-m-d', $requestedMonth . '-01');
+      } else {
+        $start = Carbon::now('Asia/Jakarta')->startOfMonth();
+      }
+      $end = $start->copy()->addMonth();
+      $period = 'COALESCE(billing_period, DATE(payment_date))';
+
+      $receiptNumber = $this->option('receipt');
+      if ($receiptNumber !== null && $receiptNumber !== '') {
+        // Print the exact source allocations without changing any invoice.
+        $lines = DB::table('invoice')
+          ->where('nomor', $receiptNumber)
+          ->whereRaw($period . ' >= ?', [$start->toDateString()])
+          ->whereRaw($period . ' < ?', [$end->toDateString()])
+          ->select('langganan_id', 'nama_layanan', 'bayar', 'harga')
+          ->get();
+        $this->line('--- NOTA ' . $receiptNumber . ' / ' . $start->format('Y-m') . ' ---');
+        if ($lines->isEmpty()) {
+          $this->warn('Tidak ditemukan detail nota untuk periode ini.');
+        } else {
+          foreach ($lines->groupBy('langganan_id') as $subscriptionId => $receiptLines) {
+            $subscription = DB::table('langganan')
+              ->where('id', $subscriptionId)
+              ->first(['harga', 'harga_pajak', 'status']);
+            $charge = $subscription
+              ? (int) $subscription->harga + (int) $subscription->harga_pajak
+              : null;
+            // This is the *old* cron criterion, not an accurate paid status:
+            // it only detects invoice rows dated on the 1st through 5th.
+            $legacyDetected = DB::table('invoice')
+              ->where('langganan_id', $subscriptionId)
+              ->where('payment_date', '>=', $start->toDateTimeString())
+              ->where('payment_date', '<', $start->copy()->addDays(5)->toDateTimeString())
+              ->exists();
+            $this->line(
+              'Langganan #' . $subscriptionId
+              . ' | ' . ($receiptLines->first()->nama_layanan ?: '-')
+              . ' | detail=' . $receiptLines->count()
+              . ' | bayar nota=Rp ' . number_format($receiptLines->sum('bayar'), 0, ',', '.')
+              . ' | tarif sekarang=' . ($charge === null ? 'tidak ditemukan'
+                : 'Rp ' . number_format($charge, 0, ',', '.'))
+              . ' | status=' . ($subscription ? $subscription->status : 'tidak ditemukan')
+              . ' | cron lama tanggal 1-5=' . ($legacyDetected ? 'TERDETEKSI' : 'TIDAK TERDETEKSI')
+            );
+          }
+          $this->warn('Kolom cron lama hanya meniru filter tanggal 1-5; tidak memeriksa pelunasan atau status router.');
+        }
+      }
+
+      $paidAmounts = DB::table('invoice')
+        ->select('langganan_id')
+        ->selectRaw('COALESCE(SUM(bayar), 0) AS total_bayar')
+        ->whereRaw($period . ' >= ?', [$start->toDateString()])
+        ->whereRaw($period . ' < ?', [$end->toDateString()])
+        ->groupBy('langganan_id')
+        ->pluck('total_bayar', 'langganan_id');
+
+      // Payment availability is determined by payment_date, not received_at.
+      // The day-6 cron counts payments dated on calendar days 1 through 5.
+      $cutoff = $start->copy()->addDays(5);
+      $knownAtCutoff = DB::table('invoice')
+        ->select('langganan_id')
+        ->selectRaw('COALESCE(SUM(bayar), 0) AS total_bayar')
+        ->whereRaw($period . ' >= ?', [$start->toDateString()])
+        ->whereRaw($period . ' < ?', [$end->toDateString()])
+        ->where('payment_date', '<', $cutoff->toDateTimeString())
+        ->groupBy('langganan_id')
+        ->pluck('total_bayar', 'langganan_id');
+
+      $unknownAtCutoff = collect();
+
+      // Legacy day-6 activation checks invoice existence on calendar days 1-5,
+      // without checking the sum paid against the subscription tariff.
+      $legacyDetectedIds = DB::table('invoice')
+        ->where('payment_date', '>=', $start->toDateTimeString())
+        ->where('payment_date', '<', $start->copy()->addDays(5)->toDateTimeString())
+        ->distinct()->pluck('langganan_id')->flip();
+
+      $subscriptions = DB::table('langganan')
+        ->leftJoin('customer', 'customer.id', '=', 'langganan.customer_id')
+        ->leftJoin('layanan', 'layanan.id', '=', 'langganan.layanan_id')
+        ->select('langganan.id', 'langganan.status', 'langganan.harga',
+          'langganan.harga_pajak', 'customer.nama AS nama_customer', 'layanan.nama AS nama_layanan')
+        ->orderBy('langganan.id')->get();
+
+      // Keep active and inactive subscriptions separate. Inactive historical
+      // subscriptions are not automatically collectible arrears.
+      $groups = [
+        'aktif' => ['paid' => 0, 'partial' => 0, 'unpaid' => 0,
+          'invalid' => 0, 'outstanding' => 0],
+        'tidak_aktif' => ['paid' => 0, 'partial' => 0, 'unpaid' => 0,
+          'invalid' => 0, 'outstanding' => 0],
+      ];
+      $excluded = 0;
+      $legacyPartialWouldEnable = 0;
+      $legacyMissesPaid = 0;
+      $legacyMatchesPaid = 0;
+      $cutoffKnownPaid = 0;
+      $cutoffKnownPartial = 0;
+      $cutoffKnownUnpaid = 0;
+      $cutoffUnknownHistory = 0;
+      $latePaidCount = 0;
+      $riskRows = [];
+      foreach ($subscriptions as $subscription) {
+        if (strtoupper(trim((string) $subscription->nama_customer)) === 'NON AKTIF') {
+          $excluded++;
+          continue;
+        }
+
+        $isActive = (int) $subscription->status === 1;
+        $group = $isActive ? 'aktif' : 'tidak_aktif';
+        $charge = (int) $subscription->harga + (int) $subscription->harga_pajak;
+        if ($charge <= 0) {
+          $groups[$group]['invalid']++;
+          $this->warn('Tarif tidak valid pada langganan #' . $subscription->id
+            . ' (status: ' . $group . ')');
+          continue;
+        }
+
+        $received = (int) $paidAmounts->get($subscription->id, 0);
+        if ($group === 'aktif') {
+          if ($unknownAtCutoff->has($subscription->id)) {
+            // Unknown historical receipt dates make cutoff status uncertain.
+            $cutoffUnknownHistory++;
+          } else {
+            $knownAmount = (int) $knownAtCutoff->get($subscription->id, 0);
+            if ($knownAmount >= $charge) {
+              $cutoffKnownPaid++;
+            } elseif ($knownAmount > 0) {
+              $cutoffKnownPartial++;
+            } else {
+              $cutoffKnownUnpaid++;
+            }
+            if ($knownAmount < $charge && $received >= $charge) {
+              $latePaidCount++;
+            }
+          }
+          $legacyDetected = $legacyDetectedIds->has($subscription->id);
+          if ($legacyDetected && $received < $charge) {
+            $legacyPartialWouldEnable++;
+            if ($this->option('risk-details')) {
+              $riskRows[] = [
+                'id' => $subscription->id,
+                'charge' => $charge,
+                'received' => $received,
+                'unknown_history' => $unknownAtCutoff->has($subscription->id),
+              ];
+            }
+          } elseif (!$legacyDetected && $received >= $charge) {
+            $legacyMissesPaid++;
+          } elseif ($legacyDetected && $received >= $charge) {
+            $legacyMatchesPaid++;
+          }
+        }
+        if ($received >= $charge) {
+          $groups[$group]['paid']++;
+        } elseif ($received > 0) {
+          $groups[$group]['partial']++;
+          $groups[$group]['outstanding'] += $charge - $received;
+        } else {
+          $groups[$group]['unpaid']++;
+          $groups[$group]['outstanding'] += $charge;
+        }
+      }
+
+      $activationCandidates = $this->daySixActivationCandidates($start);
+      list($previewGroups, $previewSkipped, $previewShared) =
+        $this->daySixRouterTargetPlan($activationCandidates);
+      $ready = 0;
+      foreach ($previewGroups as $group) {
+        $ready += count($group);
+      }
+      $this->line('Target aktivasi dengan data router lengkap: ' . $ready);
+      $this->line('Aktivasi dilewati karena identitas bersama: ' . $previewShared);
+      $this->line('Aktivasi dilewati karena data router tidak lengkap: ' . $previewSkipped);
+      $this->line('Calon aktivasi tanggal 6 (kas diterima tgl 1-5 atau prepaid lunas): '
+        . $activationCandidates->count());
+      $this->warn('Patokan pembayaran menggunakan payment_date; received_at tidak digunakan. Status memakai data sekarang.');
+      $this->info('PREVIEW SAJA - tidak ada perubahan database atau MikroTik');
+      $this->line('Periode tagihan: ' . $start->format('Y-m'));
+      $this->line('Langganan NON AKTIF dikecualikan (semua status): ' . $excluded);
+      foreach (['aktif' => 'AKTIF (langganan.status=1)', 'tidak_aktif' => 'TIDAK AKTIF (langganan.status=0)'] as $key => $label) {
+        $data = $groups[$key];
+        $this->line('--- ' . $label . ' ---');
+        $this->line('Lunas: ' . $data['paid']);
+        $this->line('Bayar sebagian: ' . $data['partial']);
+        $this->line('Belum bayar: ' . $data['unpaid']);
+        $this->line('Tarif tidak valid: ' . $data['invalid']);
+        $this->line('Sisa tagihan teoritis: Rp '
+          . number_format($data['outstanding'], 0, ',', '.'));
+      }
+      $this->line('--- KETERSEDIAAN PEMBAYARAN PADA CRON TANGGAL 6 ---');
+      $this->line('Batas waktu: ' . $cutoff->format('Y-m-d H:i:s') . ' WIB');
+      $this->line('Diketahui lunas sebelum/saat cutoff: ' . $cutoffKnownPaid);
+      $this->line('Diketahui bayar sebagian saat cutoff: ' . $cutoffKnownPartial);
+      $this->line('Belum ada pembayaran tercatat saat cutoff: ' . $cutoffKnownUnpaid);
+      $this->line('Invoice dengan received_at NULL: tidak memengaruhi perhitungan pembayaran.');
+      $this->line('Baru diketahui lunas setelah cutoff: ' . $latePaidCount);
+      // One concise cross-check line remains visible even when the terminal
+      // suppresses/truncates repeated informational output.
+      $this->info('RINGKASAN CUTOFF: pasti_lunas=' . $cutoffKnownPaid
+        . ', sebagian=' . $cutoffKnownPartial
+        . ', tanpa_bukti_pembayaran=' . $cutoffKnownUnpaid
+        . ', historis_tanggal_tidak_diketahui=' . $cutoffUnknownHistory
+        . ', lunas_sesudah_cutoff=' . $latePaidCount);
+      $this->warn('Perhitungan cutoff menggunakan payment_date, termasuk baris dengan received_at NULL.');
+      $this->warn('Audit pembayaran menggunakan payment_date tersimpan; tidak merekonstruksi perubahan atau penghapusan invoice di masa lalu.');
+      $this->line('--- PERBANDINGAN FILTER CRON LAMA (langganan aktif, tarif valid) ---');
+      $this->line('Lunas dan terdeteksi tanggal 1-5: ' . $legacyMatchesPaid);
+      $this->line('Belum lunas tetapi terdeteksi tanggal 1-5: ' . $legacyPartialWouldEnable);
+      $this->line('Lunas tetapi tidak terdeteksi tanggal 1-5: ' . $legacyMissesPaid);
+      if ($this->option('risk-details')) {
+        $this->line('--- DETAIL RISIKO ENABLE SEBELUM LUNAS (maksimal 25) ---');
+        foreach (array_slice($riskRows, 0, 25) as $risk) {
+          $this->line('Langganan #' . $risk['id']
+            . ' | tarif=Rp ' . number_format($risk['charge'], 0, ',', '.')
+            . ' | pembayaran periode=Rp ' . number_format($risk['received'], 0, ',', '.')
+            . ' | kekurangan=Rp ' . number_format($risk['charge'] - $risk['received'], 0, ',', '.')
+            . ' | riwayat received_at kosong=' . ($risk['unknown_history'] ? 'YA' : 'TIDAK'));
+        }
+        foreach (array_slice($riskRows, 0, 25) as $risk) {
+          $this->line('--- INVOICE LANGGANAN #' . $risk['id'] . ' ---');
+          $invoiceLines = DB::table('invoice')
+            ->where('langganan_id', $risk['id'])
+            ->where(function ($query) use ($period, $start, $end) {
+              $query->where(function ($q) use ($period, $start, $end) {
+                $q->whereRaw($period . ' >= ?', [$start->toDateString()])
+                  ->whereRaw($period . ' < ?', [$end->toDateString()]);
+              })->orWhere(function ($q) use ($start) {
+                $q->where('payment_date', '>=', $start->toDateTimeString())
+                  ->where('payment_date', '<', $start->copy()->addDays(5)->toDateTimeString());
+              });
+            })
+            ->orderBy('payment_date')
+            ->orderBy('id')
+            ->get(['id', 'nomor', 'billing_period', 'payment_date', 'received_at', 'bayar']);
+          foreach ($invoiceLines as $line) {
+            $this->line('invoice_id=' . $line->id
+              . ' | nota=' . ($line->nomor === null ? 'NULL' : $line->nomor)
+              . ' | billing_period=' . ($line->billing_period ?: 'NULL')
+              . ' | payment_date=' . ($line->payment_date ?: 'NULL')
+              . ' | received_at=' . ($line->received_at ?: 'NULL')
+              . ' | bayar=Rp ' . number_format($line->bayar, 0, ',', '.'));
+          }
+        }
+        $this->line('Total kandidat: ' . count($riskRows));
+        $this->warn('Ini membandingkan invoice saat ini dengan filter cron lama, bukan bukti layanan pernah diaktifkan.');
+      }
+      $this->warn('Angka ini hanya audit kecocokan query, bukan keputusan router atau daftar tindakan.');
+      $this->warn('Invoice tanggal 1-5 belum tentu berarti pembayaran lunas.');
+      $this->warn('Sisa tagihan pada langganan tidak aktif bukan otomatis piutang.');
+      $this->warn('Preview tidak menentukan keputusan enable/disable MikroTik.');
+      return 0;
+    }
+
+    /**
+     * Day 6 only enables eligible subscriptions. Do not bulk-disable other
+     * services; unpaid subscriptions get a separate review on day 16.
+     */
+    private function daySixActivationCandidates(Carbon $start)
+    {
+      $firstOfNextMonth = $start->copy()->addMonth();
+      $afterFifth = $start->copy()->addDays(5);
+
+      // payment_date is the sole date reference for day-6 eligibility.
+      // A payment dated on days 1-5 qualifies even when it is only partial.
+      $cash = DB::table('invoice')
+        ->select('langganan_id')
+        ->selectRaw('COALESCE(SUM(CASE WHEN payment_date >= ? AND payment_date < ? THEN bayar ELSE 0 END), 0) AS first_five',
+          [$start->toDateTimeString(), $afterFifth->toDateTimeString()])
+        ->selectRaw('COALESCE(SUM(CASE WHEN payment_date < ? THEN bayar ELSE 0 END), 0) AS prepaid_before',
+          [$start->toDateTimeString()])
+        ->whereRaw('COALESCE(billing_period, DATE(payment_date)) >= ?', [$start->toDateString()])
+        ->whereRaw('COALESCE(billing_period, DATE(payment_date)) < ?', [$firstOfNextMonth->toDateString()])
+        ->where('payment_date', '<', $afterFifth->toDateTimeString())
+        ->groupBy('langganan_id')
+        ->get()
+        ->keyBy('langganan_id');
+
+      return DB::table('langganan')
+        ->join('customer', 'customer.id', '=', 'langganan.customer_id')
+        ->join('layanan', 'layanan.id', '=', 'langganan.layanan_id')
+        ->whereRaw("UPPER(TRIM(customer.nama)) <> 'NON AKTIF'")
+        ->select('langganan.id AS langganan_id', 'langganan.status',
+          'langganan.harga', 'langganan.harga_pajak', 'customer.nama AS nama_customer',
+          'langganan.layanan_id', 'langganan.username',
+          'customer.cust_id', 'layanan.nama AS nama_layanan')
+        ->orderBy('langganan.id')
+        ->get()
+        ->filter(function ($subscription) use ($cash) {
+          $allocation = $cash->get($subscription->langganan_id);
+          return DaySixActivationDecision::shouldActivate(
+            $subscription->status,
+            $subscription->nama_customer,
+            (int) $subscription->harga + (int) $subscription->harga_pajak,
+            $allocation ? $allocation->first_five : 0,
+            $allocation ? $allocation->prepaid_before : 0
+          );
+        })->values();
+    }
+
+    private function daySixRouterTargetPlan($candidates)
+    {
+      $groups = [];
+      $skipped = 0;
+      $shared = 0;
+      foreach ($candidates as $candidate) {
+        $name = (string) $candidate->nama_layanan;
+        $supported = stripos($name, 'FTTH') !== false
+          || stripos($name, 'PPPOE') !== false
+          || stripos($name, 'HOTSPOT') !== false;
+        $requiresUsername = stripos($name, 'HOTSPOT') !== false
+          && stripos($name, 'BINDING') === false;
+        $userMissing = $requiresUsername && trim((string) $candidate->username) === '';
+        $userShared = $requiresUsername && !$userMissing
+          && DB::table('langganan')
+            ->join('layanan', 'layanan.id', '=', 'langganan.layanan_id')
+            ->where('langganan.username', $candidate->username)
+            ->whereRaw("UPPER(COALESCE(layanan.nama, '')) LIKE '%HOTSPOT%'")
+            ->whereRaw("UPPER(COALESCE(layanan.nama, '')) NOT LIKE '%BINDING%'")
+            ->count() > 1;
+        if ($userShared) {
+          $shared++;
+          continue;
+        }
+        if (!$supported || !$candidate->cust_id || $userMissing) {
+          $skipped++;
+          continue;
+        }
+        // Each candidate is already scoped to langganan_id. Router
+        // matching/uniqueness is checked inside its own service router.
+        $groups[$name][] = $candidate;
+      }
+
+      return [$groups, $skipped, $shared];
+    }
+
+    private function activatePaidEarlyMonth()
+    {
+      $start = Carbon::now('Asia/Jakarta')->startOfMonth();
+      $candidates = $this->daySixActivationCandidates($start);
+
+      list($groups, $skipped) = $this->daySixRouterTargetPlan($candidates);
+      $this->line('Tanggal 6 - calon aktivasi: ' . $candidates->count());
+      $this->line('Data router tidak lengkap/dikenal, dilewati: ' . $skipped);
+      // Remains unreachable while --apply is locked. One failure must not
+      // interrupt unrelated subscriptions or be reported as success.
+      $targets = [];
+      foreach ($groups as $serviceName => $rows) {
+        foreach ($rows as $row) {
+          $targets[] = $row;
+        }
+      }
+      $report = RouterBatchRunner::run($targets, function ($target) {
+        return (new Mikromon())->setMikrotik(collect([$target]), $target->nama_layanan, 1, true);
+      });
+      $this->line('Aktivasi terverifikasi: ' . count($report['success']));
+      $this->line('Aktivasi gagal/tidak terverifikasi: ' . count($report['failed']));
+      foreach ($report['failed'] as $id => $reason) {
+        $this->error('Langganan #' . $id . ': ' . $reason);
+      }
+      return $report['failed'] ? 1 : 0;
+    }
+
     public function handle()
     {
-      $layanan = Layanan::get();
-        $res = "";
-        foreach ($layanan as $lyn){
-
-            $langganan = Langganan::select('langganan.id as langganan_id', 'layanan.nama as nama_layanan', 'langganan.layanan_id', 'customer.cust_id','langganan.username')
-            ->distinct()
-            ->join('customer','customer.id','=','langganan.customer_id')
-            ->join('layanan','layanan.id','langganan.layanan_id')
-            ->where('langganan.layanan_id','=',$lyn->id)
-            ->orderby('customer.id','ASC')
-            ->groupby('langganan_id')
-            ->get();
-            
-            $mikro=New Mikromon();
-            $res.=$mikro->setMikrotik($langganan,$lyn->nama,0);
-            
-        }
-
-        // Mulai Set Online yang sudah bayar
-        $start_date = Carbon::create(date("Y"),date("m"), 1, 00,00,00);
-        $finish_date = Carbon::create(date("Y"),date("m"), 5, 23,59,59);
-        foreach ($layanan as $lyn){
-            $invoice = Invoice::select('langganan.layanan_id','invoice.customer_id','invoice.langganan_id as langganan_id','customer.cust_id','langganan.username','layanan.nama as nama_layanan')
-            ->join('customer','customer.id','=','invoice.customer_id')
-            ->join('langganan','langganan.id','=','invoice.langganan_id')
-            ->join('layanan','layanan.id','=','langganan.layanan_id')
-            ->where('langganan.layanan_id','=',$lyn->id)
-            ->where('invoice.payment_date', '>=',$start_date)
-            ->where('invoice.payment_date', '<=',$finish_date)
-            ->get();
-        
-            if(count($invoice)>0){
-                $mikro=New Mikromon();
-                $res.=$mikro->setMikrotik($invoice,$lyn->nama,1);
-            
-            }
-        }
-        echo $res;
+      if ($this->option('preview') && $this->option('apply')) {
+        $this->error('--preview dan --apply tidak boleh bersamaan.');
+        return 1;
+      }
+      if ($this->option('preview')) {
+        return $this->previewBillingStatus();
+      }
+      if ($this->option('month') !== null || $this->option('receipt') !== null
+          || $this->option('risk-details')) {
+        $this->error('--month, --receipt dan --risk-details hanya untuk --preview.');
+        return 1;
+      }
+      if (!$this->option('apply')) {
+        $this->warn('DIBLOKIR: jalankan --preview untuk audit. Eksekusi router membutuhkan --apply.');
+        return 1;
+      }
+      if ($this->option('apply')) {
+        $this->error('EKSEKUSI ROUTER DIKUNCI: identitas router belum diverifikasi. Hanya --preview diizinkan.');
+        return 1;
+      }
+      if (!app()->environment('production')) {
+        $this->error('--apply hanya diizinkan pada environment production.');
+        return 1;
+      }
+      if (Carbon::now('Asia/Jakarta')->day !== 6) {
+        $this->error('--apply hanya boleh pada tanggal 6 WIB.');
+        return 1;
+      }
+      return $this->activatePaidEarlyMonth();
     }
 }

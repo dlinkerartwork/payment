@@ -1,0 +1,137 @@
+{
+  "billing": {
+    "period": "2026-12",
+    "candidates": 4,
+    "uncertain": 0,
+    "invalid": 0,
+    "missing_router_data": 0,
+    "shared_cust_id": 0,
+    "snapshot": {
+      "collection_id": "SYNTHETIC_202612_01",
+      "period": "2026-12",
+      "captured_at": "2026-12-16T01:10:00+07:00"
+    }
+  },
+  "router_structure": {
+    "ftth": {
+      "ok": true,
+      "count": 1
+    },
+    "pppoe": {
+      "ok": true,
+      "count": 1
+    },
+    "binding": {
+      "ok": true,
+      "count": 1
+    },
+    "userman": {
+      "ok": true,
+      "count": 1
+    },
+    "snapshot": {
+      "collection_id": "SYNTHETIC_202612_01",
+      "period": "2026-12",
+      "captured_at": "2026-12-16T01:11:00+07:00"
+    }
+  },
+  "router_identity": {
+    "ftth": {
+      "valid": true,
+      "targets": 1,
+      "counts": {
+        "ok": 1
+      }
+    },
+    "pppoe": {
+      "valid": true,
+      "targets": 1,
+      "counts": {
+        "ok": 1
+      }
+    },
+    "binding": {
+      "valid": true,
+      "targets": 1,
+      "counts": {
+        "ok": 1
+      }
+    },
+    "cross_service": {
+      "valid": true,
+      "counts": {
+        "id_lintas_layanan": 0,
+        "target_terdampak": 0
+      }
+    },
+    "snapshot": {
+      "collection_id": "SYNTHETIC_202612_01",
+      "period": "2026-12",
+      "captured_at": "2026-12-16T01:12:00+07:00"
+    }
+  },
+  "target_reconciliation": {
+    "ftth": {
+      "valid": true,
+      "counts": {
+        "billing": 1,
+        "router": 1,
+        "missing": 0,
+        "extra": 0,
+        "duplicate_billing": 0,
+        "duplicate_router": 0,
+        "invalid": 0
+      },
+      "error": null
+    },
+    "pppoe": {
+      "valid": true,
+      "counts": {
+        "billing": 1,
+        "router": 1,
+        "missing": 0,
+        "extra": 0,
+        "duplicate_billing": 0,
+        "duplicate_router": 0,
+        "invalid": 0
+      },
+      "error": null
+    },
+    "binding": {
+      "valid": true,
+      "counts": {
+        "billing": 1,
+        "router": 1,
+        "missing": 0,
+        "extra": 0,
+        "duplicate_billing": 0,
+        "duplicate_router": 0,
+        "invalid": 0
+      },
+      "error": null
+    },
+    "userman": {
+      "valid": true,
+      "counts": {
+        "billing": 1,
+        "router": 1,
+        "missing": 0,
+        "extra": 0,
+        "duplicate_billing": 0,
+        "duplicate_router": 0,
+        "invalid": 0
+      },
+      "error": null
+    },
+    "overall": {
+      "valid": true,
+      "billing_total": 4,
+      "error": null
+    },
+    "snapshot": {
+      "collection_id": "SYNTHETIC_202612_01",
+      "period": "2026-12",
+      "captured_at": "2026-12-16T01:13:00+07:00"
+    }
+  }
+}

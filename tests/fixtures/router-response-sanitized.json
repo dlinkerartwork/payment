@@ -1,0 +1,14 @@
+{
+  "ftth": [
+    {".id": "*A", "comment": "00001 SAMPLE FTTH", "disabled": "false"}
+  ],
+  "pppoe": [
+    {".id": "*B", "comment": "00002 SAMPLE PPPOE", "profile": "isolir"}
+  ],
+  "binding": [
+    {".id": "*C", "comment": "00003 SAMPLE HOTSPOT BINDING", "disabled": "true"}
+  ],
+  "userman": [
+    {"username": "SAMPLE-USER", "disabled": "no"}
+  ]
+}

@@ -320,16 +320,12 @@ class CustomerController extends Controller
 				->get();
 				
 				foreach($lgg as $lg){
-					$l=Langganan::find($lg->id);
-					$l->status = 1;
-					$l->save();
+					// updateMikrotik() sudah menyimpan langganan yang dipilih.
+					// Simpan anggota binding lain dalam customer dan layanan yang sama.
+					if ((string) $lg->id !== (string) $request->id) {
+						$mikro->persistSubscriptionStatus($lg->id, 1);
+					}
 				}
-			}
-			else{
-				$layanan = Layanan::find($request->layanan_id);
-				$langganan = Langganan::find($request->id);
-				$langganan->status = 1;
-				$langganan->save();
 			}
 		}
 		return response()->json(["result"=>$res, "message"=>$message]);
@@ -355,16 +351,12 @@ class CustomerController extends Controller
 				->where('layanan_id',$request->layanan_id)
 				->get();
 				foreach($lgg as $lg){
-					$l=Langganan::find($lg->id);
-					$l->status = 0;
-					$l->save();
+					// updateMikrotik() sudah menyimpan langganan yang dipilih.
+					// Simpan anggota binding lain dalam customer dan layanan yang sama.
+					if ((string) $lg->id !== (string) $request->id) {
+						$mikro->persistSubscriptionStatus($lg->id, 0);
+					}
 				}
-			}
-			else{
-				$layanan = Layanan::find($request->layanan_id);
-				$langganan = Langganan::find($request->id);
-				$langganan->status = 0;
-				$langganan->save();
 			}
 		}
 		return response()->json(["result"=>$res, "message"=>$message]);

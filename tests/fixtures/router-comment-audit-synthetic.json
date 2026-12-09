@@ -1,0 +1,18 @@
+{
+  "ftth": [
+    {".id": "*A", "comment": "00499 SAMPLE CUSTOMER"},
+    {".id": "*B", "comment": "100499 OTHER"}
+  ],
+  "pppoe": [
+    {".id": "*C", "comment": "Customer:00500 PPP"},
+    {".id": "*D", "comment": "005000 OTHER"}
+  ],
+  "binding": [
+    {".id": "*E", "comment": "ID=00600; hotspot"}
+  ],
+  "targets": {
+    "ftth": ["00499"],
+    "pppoe": ["00500"],
+    "binding": ["00600"]
+  }
+}

@@ -65,12 +65,16 @@ Route::group(['middleware' => ['auth','status']], function(){
   
   Route::group(['middleware' => ['lock_input']], function(){
     Route::get('/payment/input', 'Payment\InputPaymentController@index')->name('payment_input.index')->middleware(['permission:Payment Input']);
+    // Customer details for the session-authenticated payment form (API token not required).
+    Route::get('/payment/customer-details', 'Api\GeneralController@getCustomer')->name('payment_input.customer_details')->middleware(['permission:Payment Input']);
+    Route::post('/payment/print-receipt', 'Api\GeneralController@print_invoice')->name('payment_input.print_receipt')->middleware(['permission:Payment Input']);
     Route::post('/payment/input', 'Payment\InputPaymentController@payment')->name('payment_input.payment')->middleware(['permission:Payment Input']);
     Route::post('/payment/prepaid', 'Payment\InputPaymentController@prepaid')->name('payment_input.prepaid')->middleware(['permission:Payment Input']);
 	// Route::post('/payment/input', 'Payment\InputPaymentController@payall')->name('payment_input.payall')->middleware(['permission:Payment Input']);
   });
 
   Route::get('/payment/history/export', 'Payment\HistoryPaymentController@export')->name('payment_history.export')->middleware(['permission:Payment History Read']);
+  Route::post('/payment/history/print-receipt', 'Api\GeneralController@print_invoice')->name('payment_history.print_receipt')->middleware(['permission:Payment History Read']);
   Route::get('/payment/history', 'Payment\HistoryPaymentController@index')->name('payment_history.index')->middleware(['permission:Payment History Read']);
   Route::get('/payment/history/input', 'Payment\HistoryPaymentController@input')->name('payment_history.input')->middleware(['role:Administrator|konter']);
   Route::post('/payment/history/input', 'Payment\HistoryPaymentController@history_input')->name('payment_history.result')->middleware(['role:Administrator|konter']);
@@ -83,6 +87,7 @@ Route::group(['middleware' => ['auth','status']], function(){
   
   Route::get('/payment/rekapitulasi', 'Payment\RekapitulasiController@index')->name('payment_rekapitulasi.index')->middleware(['permission:Payment Rekapitulasi']);
   Route::get('/payment/rekapitulasi/export/{tahun}', 'Payment\RekapitulasiController@export')->name('payment_rekapitulasi.export')->middleware(['permission:Payment Rekapitulasi']);
+  Route::get('/payment/rekapitulasi/kas/{tahun}', 'Payment\RekapitulasiController@cashReceipts')->name('payment_rekapitulasi.cash_receipts')->middleware(['permission:Payment Rekapitulasi']);
   Route::post('/payment/rekapitulasi', 'Payment\RekapitulasiController@post')->name('payment_rekapitulasi.post')->middleware(['permission:Payment Rekapitulasi']);
 
   Route::get('/payment/status', 'Payment\StatusPembayaranController@index')->name('status_pembayaran.index')->middleware(['permission:Status Pembayaran']);

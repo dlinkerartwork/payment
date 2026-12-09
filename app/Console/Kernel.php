@@ -28,8 +28,8 @@ class Kernel extends ConsoleKernel
         // $schedule->command('input:lock')->monthlyOn(20, '00:00');
         // $schedule->command('input:unlock')->monthlyOn(1, '00:00');
 
-        // Setiap tanggal 6 semua layanan set online yg sudah bayar
-	$schedule->command('setstatus:cron')
+        // Tanggal 6: audit saja sampai aktivasi router disetujui setelah uji.
+	$schedule->command('setstatus:cron --preview')
 	->withoutOverlapping()
         ->timezone('Asia/Jakarta')
         // ->everyMinute()
@@ -38,8 +38,8 @@ class Kernel extends ConsoleKernel
 	->monthlyOn(6, '01:00')
         ->sendOutputTo('cron_06.txt');
 
-        // Setiap tanggal 16 set offline yg belum lunas
-	$schedule->command('payment:check')
+        // Tanggal 16: audit saja sampai eksekusi router disetujui setelah uji.
+	$schedule->command('payment:check --preview')
 	->withoutOverlapping()
         ->timezone('Asia/Jakarta')
         // ->everyMinute()  

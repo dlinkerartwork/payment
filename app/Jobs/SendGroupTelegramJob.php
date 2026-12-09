@@ -31,8 +31,11 @@ class SendGroupTelegramJob implements ShouldQueue
      */
     public function handle()
     {
-      $invoice = Invoice::find($id);
-      $msg = "Pembayaran: ".$invoice->customer->cust_id." - ".$invoice->customer->nama." - ".$invoice->customer->nama_layanan." - ".$invoice->bayar;
+      $invoice = Invoice::with('customer')->find($this->id);
+      if (!$invoice || !$invoice->customer) {
+        return;
+      }
+      $msg = "Pembayaran: ".$invoice->customer->cust_id." - ".$invoice->customer->nama." - ".$invoice->nama_layanan." - ".$invoice->bayar;
       $ch = curl_init();
       curl_setopt($ch, CURLOPT_URL, "https://api.telegram.org/bot".env("TOKEN_TELEGRAM","")."/sendMessage");
       curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);

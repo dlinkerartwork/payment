@@ -57,17 +57,26 @@
           <div class="row">
             <div class="col s12">
                 <div id="html-view-validations">
+                  @if ($errors->any())
+                    <div class="card-panel red lighten-5 red-text text-darken-3" role="alert">
+                      <ul>
+                        @foreach ($errors->all() as $error)
+                          <li>{{$error}}</li>
+                        @endforeach
+                      </ul>
+                    </div>
+                  @endif
                   <form class="formValidate" id="formValidate" action="{{route('payment_history.result')}}" method="POST">
                     @csrf
                     @method('POST')
                     <div class="row">
                       <div class="input-field col l12 m12">
-                        <label for="tanggal_awal">Tanggal Awal*</label>
+                        <label for="tanggal_awal">Tanggal Awal Penerimaan*</label>
                         <input type="text" id="tanggal_awal" name="tanggal_awal" required class="datepicker">
                       </div>
 
                       <div class="input-field col l12 m12">
-                        <label for="tanggal_akhir">Tanggal Akhir*</label>
+                        <label for="tanggal_akhir">Tanggal Akhir Penerimaan*</label>
                         <input type="text" id="tanggal_akhir" name="tanggal_akhir" required class="datepicker">
                       </div>
 

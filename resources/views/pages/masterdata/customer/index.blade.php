@@ -349,178 +349,148 @@ input:checked + .slider:before {
   });
  }
 
-$('.onoff').click(function(event){
-    event.preventDefault();
-    let btn = $(this);
-    let parent = $(this).parent();
-    let id= $(this).data("id");
-    let customer_id= $(this).data("customer_id"); 
-    let cust_id= $(this).data("cust_id");
-    let layanan_id= $(this).data("layanan_id"); 
-    let nama_layanan= $(this).data("nama_layanan"); 
-    let username= $(this).data("username");  
-    
-    if($( this ).is( ":checked" )){
-      swal({
-        title: "Anda yakin?",
-        text: "Ingin mengaktifkan customer?!",
-        icon: 'warning',
-        dangerMode: true,
-        buttons: {
-          cancel: 'Tidak, Batalkan!',
-          delete: 'Ya, Aktifkan saja!'
-        }
-      }).then(function (willDelete) {
-        if (willDelete) {
-          let data= {
-            id, 
-            customer_id, 
-            cust_id, 
-            layanan_id, 
-            nama_layanan, 
-            username,
-          };
-          $.post("/customer/setonline", data , 
-          function(result){
-            if(result.result=="success"){
-              swal("Customer offline!", {
-                icon: "success",
-                title: result.result,
-              });
-              btn.prop('checked', true);
+const customerStatusUrls = {
+    online: @json(route('customer.setonline')),
+    offline: @json(route('customer.setoffline'))
+};
 
-            }
-            else{
-              swal("Customer offline!", {
-                icon: "error",
-                title: result.result,
-              });
-            }
-          });
+function requestCustomerStatusChange(targetStatus, values, onSettled) {
+    const action = targetStatus ? 'mengaktifkan' : 'menonaktifkan';
+    const actionTitle = targetStatus ? 'Aktifkan customer?' : 'Nonaktifkan customer?';
 
-          } else {
-          swal("Aktivasi customer dibatalkan!", {
-            title: 'Dibatalkan',
-            icon: "error",
-          });
-          btn.prop('checked', false);
-        }
-      });
-    }
-    else{
-      swal({
-        title: "Anda yakin?",
-        text: "Ingin menonaktifkan customer?!",
+    swal({
+        title: 'Anda yakin?',
+        text: targetStatus
+            ? 'Ingin mengaktifkan langganan customer ini?'
+            : 'Ingin menonaktifkan langganan customer ini?',
         icon: 'warning',
-        dangerMode: true,
+        dangerMode: !targetStatus,
         buttons: {
-          cancel: 'Tidak, Batalkan!',
-          delete: 'Ya, nonaktifkan saja!'
+            cancel: 'Tidak, batalkan!',
+            confirm: targetStatus ? 'Ya, aktifkan!' : 'Ya, nonaktifkan!'
         }
-      }).then(function (willDelete) {
-        if (willDelete) {
-          let data= {
-            id, 
-            customer_id, 
-            cust_id, 
-            layanan_id, 
-            nama_layanan, 
-            username,
-          };
-          $.post("/customer/setoffline", data , 
-            function(result){
-            if(result.result=="success"){
-              swal("Customer offline!", {
-                icon: "success",
-                title: result.result,
-              });
-              btn.prop('checked', false);
-              
+    }).then(function (confirmed) {
+        if (!confirmed) {
+            if (typeof onSettled === 'function') onSettled(false);
+            return;
+        }
+
+        const csrfToken = $('#form_offline input[name="_token"]').val()
+            || $('#form_online input[name="_token"]').val();
+
+        const payload = Object.assign({}, values, {
+            _token: csrfToken
+        });
+
+        $.ajax({
+            url: targetStatus ? customerStatusUrls.online : customerStatusUrls.offline,
+            type: 'POST',
+            dataType: 'json',
+            data: payload
+        }).done(function (response) {
+            if (response && response.result === 'success') {
+                swal(targetStatus ? 'Customer berhasil diaktifkan!' : 'Customer berhasil dinonaktifkan!', {
+                    icon: 'success',
+                    title: 'Berhasil',
+                    text: response.message || ''
+                });
+
+                if (typeof onSettled === 'function') onSettled(true);
+                return;
             }
-            else{
-              swal("Customer offline!", {
-                icon: "error",
-                title: result.result,
-              });
-            }
-          });
-        
-        } else {
-            swal("Nonaktivasi customer dibatalkan!", {
-              title: 'Dibatalkan',
-              icon: "error",
+
+            swal(targetStatus ? 'Gagal mengaktifkan customer!' : 'Gagal menonaktifkan customer!', {
+                icon: 'error',
+                title: response && response.result ? response.result : 'Gagal',
+                text: response && response.message
+                    ? response.message
+                    : 'Server tidak mengonfirmasi perubahan status.'
             });
-            btn.prop('checked', true);
-        }
-      });
-    }
-  
-  
-  });
 
+            if (typeof onSettled === 'function') onSettled(false);
+        }).fail(function (xhr, textStatus, errorThrown) {
+            let message = 'Request gagal diproses oleh server.';
+
+            if (xhr.status === 403) {
+                message = 'Akun tidak memiliki izin untuk mengubah status langganan.';
+            } else if (xhr.status === 419) {
+                message = 'Sesi atau token keamanan telah kedaluwarsa. Muat ulang halaman lalu coba lagi.';
+            } else if (xhr.status === 500) {
+                message = 'Terjadi kesalahan pada server. Periksa log Laravel untuk detailnya.';
+            } else if (xhr.status === 0) {
+                message = 'Tidak dapat terhubung ke server. Periksa koneksi jaringan.';
+            } else if (xhr.responseJSON && xhr.responseJSON.message) {
+                message = xhr.responseJSON.message;
+            }
+
+            console.error('Customer status request failed:', {
+                url: targetStatus ? customerStatusUrls.online : customerStatusUrls.offline,
+                httpStatus: xhr.status,
+                textStatus: textStatus,
+                error: errorThrown,
+                response: xhr.responseText
+            });
+
+            swal(targetStatus ? 'Gagal mengaktifkan customer!' : 'Gagal menonaktifkan customer!', {
+                icon: 'error',
+                title: xhr.status ? 'HTTP ' + xhr.status : 'Request gagal',
+                text: message
+            });
+
+            if (typeof onSettled === 'function') onSettled(false);
+        });
+    });
+}
+
+$('.onoff').on('change', function () {
+    const btn = $(this);
+    const targetStatus = btn.is(':checked');
+    const previousStatus = !targetStatus;
+    const values = {
+        id: btn.data('id'),
+        customer_id: btn.data('customer_id'),
+        cust_id: btn.data('cust_id'),
+        layanan_id: btn.data('layanan_id'),
+        nama_layanan: btn.data('nama_layanan'),
+        username: btn.data('username')
+    };
+
+    // Hindari request ganda ketika pengguna mengklik switch berulang kali.
+    btn.prop('disabled', true);
+
+    requestCustomerStatusChange(targetStatus, values, function (success) {
+        btn.prop('checked', success ? targetStatus : previousStatus);
+        btn.prop('disabled', false);
+    });
+});
+
+// Tetap sediakan fungsi global lama untuk pemanggil lain di halaman ini,
+// tetapi gunakan jalur AJAX dan penanganan hasil yang sama.
 function set_online(id, customer_id, cust_id, layanan_id, nama_layanan, username) {
-   swal({
-    title: "Anda yakin?",
-    text: "Ingin mengaktifkan customer?!",
-    icon: 'warning',
-    dangerMode: true,
-    buttons: {
-      cancel: 'Tidak, Batalkan!',
-      delete: 'Ya, Aktifkan saja!'
-    }
-  }).then(function (willDelete) {
-    if (willDelete) {
-      $("#customer_online_id").val(id);
-      $("#customer_online_customer_id").val(customer_id);
-      $("#customer_online_cust_id").val(cust_id);
-      $("#customer_online_layanan_id").val(layanan_id);
-      $("#customer_online_nama_layanan").val(nama_layanan);
-      $("#customer_online_username").val(username); 
-      $("#form_online").submit();
-      swal("Customer online!", {
-        icon: "success",
-        title: 'Berhasil',
-      });
-	    } else {
-      swal("Deaktivasi customer dibatalkan!", {
-        title: 'Dibatalkan',
-        icon: "error",
-      });
-    }
-  });
- }
+    requestCustomerStatusChange(true, {
+        id: id,
+        customer_id: customer_id,
+        cust_id: cust_id,
+        layanan_id: layanan_id,
+        nama_layanan: nama_layanan,
+        username: username
+    }, function (success) {
+        if (success) window.location.reload();
+    });
+}
 
- function set_offline(id,customer_id,cust_id,layanan_id,nama_layanan,username) {
-   swal({
-    title: "Anda yakin?",
-    text: "Ingin menonaktifkan customer?!",
-    icon: 'warning',
-    dangerMode: true,
-    buttons: {
-      cancel: 'Tidak, Batalkan!',
-      delete: 'Ya, Nonaktifkan!'
-    }
-  }).then(function (willDelete) {
-    if (willDelete) {
-      $("#customer_offline_id").val(id);
-      $("#customer_offline_customer_id").val(customer_id);
-      $("#customer_offline_cust_id").val(cust_id);
-      $("#customer_offline_layanan_id").val(layanan_id);
-      $("#customer_offline_nama_layanan").val(nama_layanan);
-      $("#customer_offline_username").val(username);
-      $("#form_offline").submit();
-      swal("Customer offline!", {
-        icon: "success",
-        title: 'Berhasil',
-      });
-    } else {
-      swal("Aktivasi customer dibatalkan!", {
-        title: 'Dibatalkan',
-        icon: "error",
-      });
-    }
-  });
- }
+function set_offline(id, customer_id, cust_id, layanan_id, nama_layanan, username) {
+    requestCustomerStatusChange(false, {
+        id: id,
+        customer_id: customer_id,
+        cust_id: cust_id,
+        layanan_id: layanan_id,
+        nama_layanan: nama_layanan,
+        username: username
+    }, function (success) {
+        if (success) window.location.reload();
+    });
+}
 
 </script>
 @endsection

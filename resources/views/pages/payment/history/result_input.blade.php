@@ -21,6 +21,10 @@
 <link rel="stylesheet" type="text/css" href="{{asset('css/pages/data-tables.css')}}">
 @endsection
 <style>
+  #checkAll, #resetCheck, #btnDeleteSelected, .checkItem {
+    display: none !important;
+  }
+
   #checkAll{
     opacity:1 !important;
   }
@@ -93,12 +97,59 @@ input:checked + .slider:before {
   width: 22px !important;
   height: 22px !important;
 }
-tfoot{
-  display:block !important;
+/* Let DataTables measure natural content widths. Horizontal overflow is expected. */
+#page-length-option_wrapper .dataTables_scrollBody {
+  overflow-x: auto !important;
+}
+#page-length-option_wrapper table.dataTable {
+  table-layout: auto !important;
+}
+#page-length-option_wrapper table.dataTable th,
+#page-length-option_wrapper table.dataTable td {
+  padding: 8px 10px !important;
+  box-sizing: border-box;
+  vertical-align: middle;
+  white-space: nowrap !important;
+  max-width: none !important;
+  overflow: visible;
+}
+/* Extra room for DataTables sort arrows, without fixing column widths. */
+#page-length-option_wrapper table.dataTable thead th {
+  padding: 10px 36px 10px 14px !important;
+  min-width: 105px;
+  white-space: nowrap !important;
+}
+/* Long headers need their own comfortable minimum widths. */
+#page-length-option_wrapper table.dataTable thead th:nth-child(2) {
+  min-width: 125px;
+}
+#page-length-option_wrapper table.dataTable thead th:nth-child(3),
+#page-length-option_wrapper table.dataTable thead th:nth-child(4) {
+  min-width: 190px;
+}
+#page-length-option_wrapper table.dataTable thead th:nth-child(7) {
+  min-width: 175px;
+}
+#page-length-option_wrapper table.dataTable thead th:nth-child(8) {
+  min-width: 145px;
+}
+/* Keep the action column wide enough for both buttons. */
+#page-length-option_wrapper table.dataTable thead th:last-child {
+  min-width: 180px;
 }
 
-.kolspan{
-  width:83% !important;
+/* Preserve the full text; horizontal scrolling replaces wrapping/overlap. */
+#page-length-option_wrapper table.dataTable tfoot {
+  display: table-footer-group;
+}
+.history-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.history-row-actions .btn {
+  flex: 0 0 auto;
 }
 </style>
 
@@ -134,25 +185,32 @@ tfoot{
                
                 @csrf
                 @method('DELETE')
-                <div class="btn btn-primary mt-2" id="checkAll" style="display:none;">Select All</div>
-                <div class="btn btn-primary mt-2" id="resetCheck"  style="display:none;" >Reset</div>
-                <button id="btnDeleteSelected" class="btn btn-danger mt-2" style="display:none;">
-                    <i class="fa fa-trash"></i> Delete Selected
-                </button>
+                <!-- Receipt rows are display-only; edit individual lines from Detail. -->
+                
+
                         
-              <table  id="page-length-option" class="display d-none"  >
+              <div class="card-panel" style="margin-bottom:20px;">
+                <h6>Rekonsiliasi Tanggal Penerimaan</h6>
+                <p><strong>Penerimaan tercatat:</strong> Rp {{number_format($confirmedCashTotal,0,',','.')}}
+                  ({{$confirmedDetailCount}} detail dengan <code>received_at</code>).</p>
+                <p><strong>Data historis (tanggal kas belum diketahui):</strong>
+                  Rp {{number_format($historicalFallbackTotal,0,',','.')}}
+                  ({{$historicalDetailCount}} detail yang ditemukan menggunakan <code>payment_date</code>).</p>
+                <p>Hanya <strong>Penerimaan tercatat</strong> yang dapat dibandingkan dengan laporan Penerimaan Kas
+                  untuk rentang tanggal dan petugas yang sama. Baris Total tabel di bawah tetap menunjukkan
+                  seluruh record hasil pencarian, termasuk data historis.</p>
+              </div>
+              <table id="page-length-option" class="display" style="width:100%;">
                 <thead>
                   <tr>
-                    <th style="min-width:100px;"> 
-                        
-                    </th>
                     <th>Nomor</th>
                     <th>Customer ID</th>
                     <th>Nama</th>
                     <th>Layanan</th>
                     <th>Total Tagihan</th>
                     <th>Total Bayar</th>
-                    <th>Tanggal Bayar</th>
+                    <th>Tanggal Diterima</th>
+                    <th>Periode Tagihan</th>
                     <th>Petugas</th>
                     <th>#</th>
                   </tr>
@@ -161,46 +219,54 @@ tfoot{
                   @php
                     $total_semua=0;
                   @endphp
-                  @foreach ($invoice as $data)
+                  @foreach ($receiptGroups as $receiptItems)
+                    @php
+                      $data = $receiptItems->first();
+                      $hargaReceipt = $receiptItems->sum('harga');
+                      $bayarReceipt = $receiptItems->sum('bayar');
+                      $layananReceipt = $receiptItems->pluck('nama_layanan')->filter()->unique()->implode(', ');
+                      $total_semua += $bayarReceipt;
+                    @endphp
                     <tr>
+                      <td>{{$data->nomor ?: 'Tanpa nomor #'.$data->id}}</td>
+                      <td>{{$data->cust_id ?: '-'}}</td>
+                      <td>{{$data->nama_customer ?: 'Customer tidak ditemukan'}} ({{$data->alias ?: '-'}})</td>
+                      <td>{{$layananReceipt}} @if($receiptItems->count() > 1) ({{$receiptItems->count()}} detail) @endif</td>
+                      <td>{{number_format($hargaReceipt,0,".",",")}}</td>
+                      <td>{{number_format($bayarReceipt,0,".",",")}}</td>
+                      <td>{{$receiptItems->pluck('received_at')->filter()->sort()->first() ?: 'Tidak tercatat (historis)'}}</td>
+                      <td>{{$receiptItems->map(function ($item) { return \Carbon\Carbon::parse($item->billing_period ?: $item->payment_date)->format('m/Y'); })->unique()->implode(', ')}}</td>
+                      <td>{{$data->user_name ?: 'Petugas tidak ditemukan'}}</td>
                       <td>
-                        <label class="switch">
-                            <input class="checkItem" name="ids[]" value="{{ $data->id }}" style="width:40px; max-height:34px; display:none" type="checkbox" >
-                            <span class="slider round" style="width:40px; max-height:34px;" ></span>
-                          </label>  
-                      </td>
-                      <td>{{$data->nomor}}</td>
-                        <td>{{$data->cust_id}}</td>
-                        <td>{{$data->nama_customer}} ({{$data->alias}})</td>
-                        <td>{{$data->nama_layanan}}</td>
-                        <td>{{number_format($data->harga,0,".",",")}}</td>
-                        <td>{{number_format($data->bayar,0,".",",")}}</td>
-
-                        @php
-                          $total_semua += $data->bayar;
-                        @endphp
-                        <td>{{$data->payment_date}}</td>
-                        <td>{{$data->user_name}}</td>
-
-                        <td>
-                          @can ('Payment History Update')
-                            <a class="btn round box-shadow-1 px-2 waves-effect waves-light edit cyan" aria-haspopup="true" aria-expanded="false" href="{{route('payment_history.show',$data->id)}}">
-                            <i class="material-icons dp48">description</i></a>
+                        <div class="history-row-actions">
+                          @can('Payment History Read')
+                            <a class="btn round box-shadow-1 px-2 waves-effect waves-light edit cyan"
+                               href="{{route('payment_history.show',$data->id)}}" title="Lihat seluruh detail invoice"
+                               aria-label="Lihat detail invoice">
+                              <i class="material-icons dp48">description</i>
+                            </a>
                           @endcan
-                            @can ('Payment History Delete')
-                              <button class="btn round box-shadow-1 px-2 waves-effect waves-light red accent-2" type="button" onclick="delete_data('{{$data->id}}')" aria-haspopup="true" aria-expanded="false">
-                              <i class="material-icons dp48">delete_forever</i></button>
-                            @endcan
-                          </td>
+                          @can('Payment History Delete')
+                            <button type="button"
+                               class="btn round box-shadow-1 px-2 waves-effect waves-light red darken-1"
+                               onclick="confirmDeletePayment({{$data->id}})"
+                               title="Hapus seluruh pembayaran customer dan isolir semua langganan"
+                               aria-label="Hapus seluruh pembayaran customer">
+                              <i class="material-icons dp48">delete</i>
+                            </button>
+                          @endcan
+                        </div>
+                      </td>
                     </tr>
                   @endforeach
 
                 </tbody>
                 <tfoot>
                   <tr> 
-                    <td class="kolspan" colspan="5" ></td>
+                    <td class="kolspan" colspan="4" ></td>
                     <td>Total</td>
                     <td>{{number_format($total_semua,0,".",",")}}</td>
+                    <td></td>
                     <td></td>
                     <td></td>
                     <td></td>
@@ -273,17 +339,21 @@ tfoot{
 
 {{-- page script --}}
 @section('page-script')
-<script src="{{asset('js/scripts/data-tables.js')}}"></script>
+{{-- Initialize this table once with intrinsic column widths and horizontal scrolling. --}}
 <script src="{{asset('js/scripts/advance-ui-modals.js')}}"></script>
 <script>
   
-    $( document ).ready(function() {
-        $("#page-length-option").show(); 
-        $("#page-length-option tfoot").css('display','block'); 
-        $("#page-length-option tfoot").show(); 
+    $(function () {
+        $('#page-length-option').DataTable({
+            responsive: false,
+            scrollX: true,
+            scrollCollapse: false,
+            autoWidth: true,
+            pageLength: 10,
+            lengthMenu: [[10, 25, 50, -1], [10, 25, 50, 'All']]
+        });
 
-        $("#checkAll").show();
-        
+        $('#checkAll').hide();
     });
      
     $("#checkAll").on("click", function() {
@@ -361,37 +431,27 @@ tfoot{
         // AJAX request
         
     });
+    function confirmDeletePayment(invoiceId) {
+      swal({
+        title: "Hapus seluruh pembayaran customer?",
+        text: "Semua riwayat pembayaran customer akan dihapus dan seluruh langganannya (FTTH, PPPoE, Hotspot) akan diisolir. Jika ada router yang gagal, riwayat pembayaran tetap disimpan.",
+        icon: "warning",
+        dangerMode: true,
+        buttons: {
+          cancel: "Batal",
+          confirm: "Ya, isolir dan hapus"
+        }
+      }).then(function (confirmed) {
+        if (confirmed) {
+          $("#invoice_delete_id").val(invoiceId);
+          $("#form_delete").submit();
+        }
+      });
+    }
+
 $("#btn_export").on('click',function() {
   $("#form_export").submit();
 });
-
-function delete_data(id) {
-  swal({
-   title: "Anda yakin?",
-   text: "Ingin menghapus Invoice?!",
-   icon: 'warning',
-   dangerMode: true,
-   buttons: {
-     cancel: 'Tidak, Batalkan!',
-     delete: 'Ya, Hapus saja!'
-   }
- }).then(function (willDelete) {
-   if (willDelete) {
-     $("#invoice_delete_id").val(id);
-     $("#form_delete").submit();
-     swal("Invoice berhasil dihapus!", {
-       icon: "success",
-       title: 'Berhasil',
-     });
-   } else {
-     swal("Hapus Invoice dibatalkan!", {
-       title: 'Dibatalkan',
-       icon: "error",
-     });
-   }
- });
-};
-
 
 </script>
 @endsection

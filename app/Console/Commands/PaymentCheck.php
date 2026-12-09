@@ -2,119 +2,286 @@
 
 namespace App\Console\Commands;
 
-use Illuminate\Console\Command;
-use App\Models\Customer;
-use App\Models\Invoice;
-use App\Models\Langganan;
-use App\Models\Layanan;
 use App\Mikromon;
-use Illuminate\Support\Str;
-use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Validator;
-use laravelcollective\remote;
-use Illuminate\Support\Facades\DB;
+use App\Support\RouterBatchRunner;
+use App\Support\BillingStatusDecision;
 use Carbon\Carbon;
+use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 
 class PaymentCheck extends Command
 {
-    /**
-     * The name and signature of the console command.
-     *
-     * @var string
-     */
-    protected $signature = 'payment:check';
+    protected $signature = 'payment:check {--preview : Audit tanpa perubahan MikroTik} {--month= : Periode YYYY-MM untuk preview} {--audit-details : Audit daftar kandidat isolir (preview saja)} {--apply : Isolir eksplisit tanggal 16 (production saja)}';
 
-    /**
-     * The console command description.
-     *
-     * @var string
-     */
-    protected $description = 'Command description';
+    protected $description = 'Audit pembayaran bulan berjalan untuk pemeriksaan tanggal 16';
 
-    /**
-     * Create a new command instance.
-     *
-     * @return void
-     */
-    public function __construct()
+    private function billingPlan(Carbon $start)
     {
-        parent::__construct();
+        $end = $start->copy()->addMonth();
+        $cutoff = $start->copy()->day(16)->setTime(1, 0, 0);
+        $period = 'COALESCE(billing_period, DATE(payment_date))';
+
+        // Use payment_date as the payment-date reference for the period.
+        // received_at is intentionally irrelevant, including when it is NULL.
+        $paidAmounts = DB::table('invoice')
+            ->select('langganan_id')
+            ->selectRaw('COALESCE(SUM(CASE WHEN payment_date < ? THEN bayar ELSE 0 END), 0) AS known_bayar',
+                [$cutoff->toDateTimeString()])
+            ->whereRaw($period . ' >= ?', [$start->toDateString()])
+            ->whereRaw($period . ' < ?', [$end->toDateString()])
+            ->groupBy('langganan_id')
+            ->get()
+            ->keyBy('langganan_id');
+
+        // Only subscriptions currently active by langganan.status can be isolated.
+        $subscriptions = DB::table('langganan')
+            ->leftJoin('customer', 'customer.id', '=', 'langganan.customer_id')
+            ->leftJoin('layanan', 'layanan.id', '=', 'langganan.layanan_id')
+            ->where('langganan.status', 1)
+            ->select('langganan.id', 'langganan.id AS langganan_id', 'langganan.status',
+                'langganan.harga', 'langganan.harga_pajak', 'langganan.layanan_id',
+                'langganan.username', 'customer.nama AS nama_customer',
+                'customer.cust_id', 'layanan.nama AS nama_layanan')
+            ->orderBy('langganan.id')
+            ->get();
+
+        $counts = ['paid' => 0, 'partial' => 0, 'unpaid' => 0,
+            'invalid' => 0, 'excluded' => 0, 'missing_router_data' => 0];
+        $outstanding = 0;
+        $targets = [];
+
+        foreach ($subscriptions as $subscription) {
+            if (strtoupper(trim((string) $subscription->nama_customer)) === 'NON AKTIF') {
+                $counts['excluded']++;
+                continue;
+            }
+
+            $charge = (int) $subscription->harga + (int) $subscription->harga_pajak;
+            $allocation = $paidAmounts->get($subscription->id);
+            $received = $allocation ? (int) $allocation->known_bayar : 0;
+            $decision = BillingStatusDecision::forDay16($charge, $received);
+            $counts[$decision]++;
+
+            if ($decision === 'invalid') {
+                continue;
+            }
+            if (!BillingStatusDecision::shouldDisable(
+                $subscription->status,
+                $subscription->nama_customer,
+                $charge,
+                $received
+            )) {
+                continue; // Paid, exempt or inactive: never write to router.
+            }
+
+            $outstanding += $charge - $received;
+
+            // Do not attempt router writes for incomplete/unrecognized targets.
+            $name = (string) $subscription->nama_layanan;
+            $supported = stripos($name, 'FTTH') !== false
+                || stripos($name, 'PPPOE') !== false
+                || stripos($name, 'HOTSPOT') !== false;
+            $hotspotUserMissing = stripos($name, 'HOTSPOT') !== false
+                && stripos($name, 'BINDING') === false
+                && trim((string) $subscription->username) === '';
+            $hotspotUserShared = stripos($name, 'HOTSPOT') !== false
+                && stripos($name, 'BINDING') === false
+                && !$hotspotUserMissing
+                && DB::table('langganan')
+                    ->join('layanan', 'layanan.id', '=', 'langganan.layanan_id')
+                    ->where('langganan.username', $subscription->username)
+                    ->whereRaw("UPPER(COALESCE(layanan.nama, '')) LIKE '%HOTSPOT%'")
+                    ->whereRaw("UPPER(COALESCE(layanan.nama, '')) NOT LIKE '%BINDING%'")
+                    ->count() > 1;
+            if (!$supported || !$subscription->cust_id || $hotspotUserMissing || $hotspotUserShared) {
+                $counts['missing_router_data']++;
+                continue;
+            }
+
+            // Billing decisions are scoped to this langganan_id. FTTH,
+            // PPPoE and Hotspot are separate router domains; duplicate cust_id
+            // across those services must not suppress this subscription.
+            // Router-specific uniqueness is still enforced by Mikromon.
+
+            $targets[] = $subscription;
+        }
+
+        return [$counts, $outstanding, $targets];
     }
 
     /**
-     * Execute the console command.
-     *
-     * @return int
+     * Audit the exact target list produced by billingPlan, without router
+     * connections or writes. Only inspect the current snapshot of the DB.
      */
-    public function handle()
-    {		
-        $customer = Customer::all();
-        $langganan = Langganan::all();
-        $layanan = Layanan::all();
-        $res = "";
-        $ftth = [];
-        $pppoe = [];
-        $hotspot = [];
-        $binding = [];
+    private function auditTargets($targets, Carbon $start)
+    {
+        $cutoff = $start->copy()->day(16)->setTime(1, 0, 0)->toDateTimeString();
+        $end = $start->copy()->addMonth()->toDateString();
+        $periodExpression = 'COALESCE(billing_period, DATE(payment_date))';
+        $this->line('--- AUDIT DETAIL KANDIDAT (READ-ONLY) ---');
+        $this->line('Periode: ' . $start->format('Y-m') . ' | cutoff: ' . $cutoff . ' WIB');
+        $this->line('Data status adalah snapshot saat ini, bukan rekonstruksi router/tanggal historis.');
 
-         
-        foreach($langganan->where('status','=',1) as $lgg)
-        {
-                
-            $jumlah = 0;
-            $first_day = Carbon::create(date("Y"),date("m"), 1, 00,00,00);
-            $last_day = Carbon::create(date("Y"),date("m"), 15, 23,59,59);
-            
-            foreach ($lgg->invoice->where('payment_date','>=', $first_day)->where('payment_date','<=',$last_day)->where('langganan_id','=',$lgg->id) as $invoice){
-                $jumlah += $invoice->bayar;
-            }
-            $tagihan = $lgg->harga+$lgg->harga_pajak;
-            if ($jumlah < $lgg->harga+$lgg->harga_pajak){
-                // echo "jumlah: ".$jumlah." tagihan: ".($lgg->harga+$lgg->harga_pajak)."\n";
-                $lgn = Langganan::with('layanan','invoice','customer')
-                ->join('invoice','invoice.langganan_id','=','langganan.id')
-                ->where('invoice.payment_date','>=', $first_day)->where('invoice.payment_date','<=',$last_day)
-                ->where('langganan.id','=',$lgg->id)
-                ->get();
-                
-                    
-                if(count($lgn)>0)
-                {
-                    // return dd($lgn);
-                    $lg = Langganan::select('langganan.id as langganan_id', 'layanan.nama as nama_layanan', 'langganan.layanan_id', 'customer.cust_id','langganan.username')
-                        ->distinct()
-                        ->join('customer','customer.id','=','langganan.customer_id')
-                        ->join('layanan','layanan.id','langganan.layanan_id')
-                        ->where('langganan.id','=',$lgg->id)
-                        ->orderby('customer.id','ASC')
-                        ->get();
-                    foreach($lg as $l){
-                        if(Str::contains($l->nama_layanan,"FTTH")){
-                            array_push($ftth,$l);
-                        }else if(Str::contains($l->nama_layanan,"PPPOE")){
-                            array_push($pppoe,$l);
-                        }else if(Str::contains($l->nama_layanan,"HOTSPOT")){
-                            if(Str::contains($l->nama_layanan,"BINDING")){
-                                array_push($binding,$l);
-                            }else{
-                                array_push($hotspot,$l);
-                            }
-                        }
+        $flagged = 0;
+        $clean = 0;
+        $withHistory = 0;
+        foreach ($targets as $subscription) {
+            $rows = DB::table('invoice')
+                ->where('langganan_id', $subscription->id)
+                ->get(['id', 'bayar', 'billing_period', 'payment_date']);
+
+            $known = 0;
+            $late = 0;
+            $periodRows = 0;
+            $otherPeriodRows = 0;
+            foreach ($rows as $invoice) {
+                $periodDate = $invoice->billing_period
+                    ? substr((string) $invoice->billing_period, 0, 10)
+                    : substr((string) $invoice->payment_date, 0, 10);
+                if ($periodDate >= $start->toDateString() && $periodDate < $end) {
+                    $periodRows++;
+                    if ((string) $invoice->payment_date < $cutoff) {
+                        $known += (int) $invoice->bayar;
+                    } else {
+                        $late += (int) $invoice->bayar;
                     }
-                } 
+                } else {
+                    $otherPeriodRows++;
+                }
+            }
+
+            $sameCustomerSubs = DB::table('langganan')
+                ->join('customer', 'customer.id', '=', 'langganan.customer_id')
+                ->where('customer.cust_id', $subscription->cust_id)
+                ->count();
+
+            $charge = (int) $subscription->harga + (int) $subscription->harga_pajak;
+            $flags = [];
+            if ($late > 0) {
+                $flags[] = 'PEMBAYARAN_SETELAH_CUTOFF';
+            }
+            $notes = [];
+            if ($otherPeriodRows > 0) {
+                $withHistory++;
+                $notes[] = 'INVOICE_PERIODE_LAIN';
+            }
+            // Multiple subscriptions under one customer are informational;
+            // each service is evaluated and routed independently.
+            if (stripos((string) $subscription->nama_customer, 'NON ISOLIR') !== false) {
+                $flags[] = 'NAMA_NON_ISOLIR_PERLU_ATURAN_KHUSUS';
+            }
+            if ($known >= $charge) {
+                $flags[] = 'LUNAS_PERIKSA_KONSISTENSI';
+            }
+            // Same-service customer identifier in router comments has not
+            // been independently confirmed. No flag implies safe to apply.
+            if ($flags) {
+                $flagged++;
+            } else {
+                $clean++;
+            }
+
+            $this->line(
+                'Langganan #' . $subscription->id
+                . ' | layanan=' . ($subscription->nama_layanan ?: '-')
+                . ' | tarif=Rp ' . number_format($charge, 0, ',', '.')
+                . ' | bayar_sebelum_cutoff=Rp ' . number_format($known, 0, ',', '.')
+                . ' | sisa_cutoff=Rp ' . number_format(max(0, $charge - $known), 0, ',', '.')
+                . ' | detail_periode=' . $periodRows
+                . ' | detail_lain=' . $otherPeriodRows
+                . ' | bayar_setelah_cutoff=Rp ' . number_format($late, 0, ',', '.')
+                . ' | langganan_se-cust_id=' . $sameCustomerSubs
+                . ' | pemeriksaan=' . ($flags ? implode(',', $flags) : 'TIDAK_ADA_FLAG_RISIKO')
+                . ' | informasi=' . ($notes ? implode(',', $notes) : 'TIDAK_ADA')
+            );
+        }
+        $this->line('Total kandidat yang diaudit: ' . count($targets));
+        $this->line('Dengan flag risiko: ' . $flagged . ' | tanpa flag risiko: ' . $clean);
+        $this->line('Dengan informasi invoice periode lain: ' . $withHistory);
+        $this->warn('Tanpa flag tidak menjamin identitas router benar; bukan persetujuan isolir.');
+    }
+
+    public function handle()
+    {
+        if ($this->option('audit-details') && !$this->option('preview')) {
+            $this->error('--audit-details hanya boleh bersama --preview.');
+            return 1;
+        }
+        if ($this->option('preview') && $this->option('apply')) {
+            $this->error('--preview dan --apply tidak boleh dipakai bersamaan.');
+            return 1;
+        }
+
+        $month = $this->option('month');
+        if ($month !== null && !$this->option('preview')) {
+            $this->error('--month hanya untuk --preview.');
+            return 1;
+        }
+
+        if (!$this->option('preview') && !$this->option('apply')) {
+            $this->warn('DIBLOKIR: gunakan --preview untuk audit. --apply memerlukan persetujuan dan pengujian router.');
+            return 1;
+        }
+
+        if ($this->option('apply')) {
+            $this->error('EKSEKUSI ROUTER DIKUNCI: identitas router belum diverifikasi. Hanya --preview diizinkan.');
+            return 1;
+        }
+
+        // Fail closed before querying subscriptions or contacting routers.
+        if ($this->option('apply')) {
+            if (!app()->environment('production')) {
+                $this->error('--apply hanya diizinkan pada environment production.');
+                return 1;
+            }
+            if (Carbon::now('Asia/Jakarta')->day !== 16) {
+                $this->error('--apply hanya boleh pada tanggal 16 WIB.');
+                return 1;
             }
         }
-            
-        // Set Offline yang belum lunas
-        $mikroftth=New Mikromon();
-        $res.=$mikroftth->setMikrotik($ftth,"FTTH",0);
-        $mikropppoe=New Mikromon();
-        $res.=$mikropppoe->setMikrotik($pppoe,"PPPOE",0);
-        $mikrobinding=New Mikromon();
-        $res.=$mikrobinding->setMikrotik($binding,"HOTSPOT BINDING",0);
-        $mikrohotspot=New Mikromon();
-        $res.=$mikrohotspot->setMikrotik($hotspot,"HOTSPOT",0);
-        
-        echo $res;
+
+        if ($month !== null) {
+            if (!preg_match('/^20[0-9]{2}-(0[1-9]|1[0-2])$/', $month)) {
+                $this->error('Format --month harus YYYY-MM.');
+                return 1;
+            }
+            $start = Carbon::createFromFormat('!Y-m-d', $month . '-01');
+        } else {
+            $start = Carbon::now('Asia/Jakarta')->startOfMonth();
+        }
+
+        list($counts, $outstanding, $targets) = $this->billingPlan($start);
+        $this->info(($this->option('preview') ? 'PREVIEW SAJA' : 'EKSEKUSI DISETUJUI')
+            . ' - periode ' . $start->format('Y-m'));
+        $this->line('Batas payment_date: ' . $start->copy()->day(16)->setTime(1, 0, 0)->format('Y-m-d H:i:s') . ' WIB (eksklusif)');
+        $this->line('Customer NON AKTIF dikecualikan: ' . $counts['excluded']);
+        $this->line('Langganan aktif lunas (tetap online): ' . $counts['paid']);
+        $this->line('Langganan aktif cicilan/belum lunas: ' . $counts['partial']);
+        $this->line('Langganan aktif belum bayar sama sekali: ' . $counts['unpaid']);
+        $this->line('Tarif tidak valid (dilewati): ' . $counts['invalid']);
+        $this->line('Target tidak lengkap (dilewati): ' . $counts['missing_router_data']);
+        $this->line('Kandidat isolir: ' . count($targets));
+        $this->line('Sisa tagihan diketahui sebelum cutoff (tidak termasuk histori tidak pasti): Rp ' . number_format($outstanding, 0, ',', '.'));
+
+        if ($this->option('preview')) {
+            if ($this->option('audit-details')) {
+                $this->auditTargets($targets, $start);
+            }
+            $this->warn('Tidak ada perubahan MikroTik maupun database. Status/router aktual belum diverifikasi.');
+            return 0;
+        }
+
+        // Execute one subscription at a time. Read-back failures result in
+        // empty output, exceptions are recorded per ID, not silently skipped.
+        // This branch remains unreachable while --apply is hard-blocked.
+        $report = RouterBatchRunner::run($targets, function ($target) {
+            return (new Mikromon())->setMikrotik(collect([$target]), $target->nama_layanan, 0, true);
+        });
+        $this->line('Router berhasil: ' . count($report['success']));
+        $this->line('Router gagal/tidak terverifikasi: ' . count($report['failed']));
+        foreach ($report['failed'] as $id => $reason) {
+            $this->error('Langganan #' . $id . ': ' . $reason);
+        }
+        return $report['failed'] ? 1 : 0;
     }
 }
